@@ -1,4 +1,4 @@
-/* Offline XLSX for GLENPA REAL clinic roster. No CDNs or external services.
+/* Offline XLSX for ELORA clinic roster. No CDNs or external services.
  * Generates valid OOXML ZIP STORE and parses normal Excel ZIP DEFLATE workbooks.
  * Password cells are TEXT to preserve leading zeroes.
  */
@@ -149,6 +149,6 @@ export async function readClinicTemplate(file){
 }
 export function downloadClinicTemplate(){
  const url=URL.createObjectURL(clinicTemplateBlob()),a=document.createElement('a');
- a.href=url;a.download='GLENPA-REAL-Clinic-Accounts-Template.xlsx';a.click();
+ a.href=url;a.download='ELORA-Clinic-Accounts-Template.xlsx';a.click();
  setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
