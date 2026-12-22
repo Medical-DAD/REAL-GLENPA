@@ -51,5 +51,57 @@ test('coded CSV includes ELORA screening and safety but excludes patient names',
   assert.ok(csv.includes(k),k);
  }
  assert.ok(!csv.includes('firstName')&&!csv.includes('lastName'));
- assert.ok(html.includes('portal.js?v=elora-crf-20261222-v1'));
+ assert.ok(html.includes('portal.js?v=elora-crf-20261222-v2'));
+});
+
+test('ELORA branding and recovery controls are correctly scoped to the administrator page',()=>{
+ const admin=fs.readFileSync('admin.html','utf8');
+ for(const page of [html,admin]){
+  assert.ok(!page.includes('GLENPA <em>REAL</em>'));
+  assert.ok(page.includes('portal.js?v=elora-crf-20261222-v2'));
+  assert.ok(page.includes('portal.css?v=elora-crf-20261222-v2'));
+ }
+ assert.ok(admin.includes('id="forgotPasswordLabel"'));
+ assert.ok(admin.includes('id="sendResetLink" type="button"'));
+ assert.ok(!html.includes('id="sendResetLink"'));
+});
+function mockAdminRecovery({isAdminPage=true,code='',delayed=false}={}){
+ const section=part('const adminRecovery=','async function login(');
+ const load=new Function('ADMIN_PAGE','$','t','sendPasswordResetEmail','auth','ADMIN_EMAIL','setTimeout',
+  section+';return {requestAdminPasswordReset,renderAdminRecovery,adminRecovery};');
+ const nodes={},calls=[],timers=[];
+ for(const id of ['sendResetLink','forgotPasswordLabel','recoveryHelp','resetMessage']){
+  nodes[id]={disabled:false,textContent:'',classList:{toggle(){}}};
+ }
+ let lang='en',release;
+ const mockSend=async(...args)=>{
+  calls.push(args);
+  if(delayed)await new Promise(resolve=>{release=resolve});
+  if(code)throw {code};
+ };
+ const api=load(isAdminPage,id=>nodes[id],(en,ar)=>lang==='ar'?ar:en,mockSend,'mock-auth','configured-admin@example.test',
+  callback=>{timers.push(callback)});
+ return {...api,nodes,calls,timers,setArabic(){lang='ar';api.renderAdminRecovery()},release(){release()}};
+}
+test('administrator recovery uses only the configured email and suppresses duplicate requests',async()=>{
+ const a=mockAdminRecovery({delayed:true});
+ const first=a.requestAdminPasswordReset();
+ await a.requestAdminPasswordReset();
+ assert.equal(a.calls.length,1);
+ assert.deepEqual(a.calls[0],['mock-auth','configured-admin@example.test']);
+ assert.equal(a.nodes.sendResetLink.disabled,true);
+ a.release();await first;
+ assert.equal(a.adminRecovery.phase,'sent');
+ assert.ok(a.nodes.resetMessage.textContent.includes('spam'));
+ await a.requestAdminPasswordReset();
+ assert.equal(a.calls.length,1);
+ a.setArabic();assert.equal(a.nodes.forgotPasswordLabel.textContent,'نسيت كلمة المرور؟');
+ a.timers[0]();assert.equal(a.nodes.sendResetLink.disabled,false);
+});
+test('administrator recovery handles failures without leaking account existence and rejects clinic requests',async()=>{
+ for(const [code,phase] of [['auth/user-not-found','sent'],['auth/user-disabled','sent'],['auth/too-many-requests','rate'],['auth/network-request-failed','failed']]){
+  const a=mockAdminRecovery({code});await a.requestAdminPasswordReset();
+  assert.equal(a.adminRecovery.phase,phase);assert.equal(a.adminRecovery.pending,false);
+ }
+ const clinic=mockAdminRecovery({isAdminPage:false});await clinic.requestAdminPasswordReset();assert.equal(clinic.calls.length,0);
 });
