@@ -29,9 +29,9 @@ test('Clinic XLSX template is a valid ZIP package with 26 rows and text-formatte
 });
 test('Patients are enrolled in one atomic batch with a private clinic-only name document',()=>{
  const code=portal.slice(portal.indexOf('async function enrollPatient(form){'),portal.indexOf('async function updateMedicalProfile'));
- assert.ok(code.includes("batch.set(doc(db,'patients',patientId),payload)"));
- assert.ok(code.includes("batch.set(doc(db,'patientDirectory',patientId)"));
- assert.ok(code.includes("batch.set(doc(db,'patients',patientId,'visits','baseline'),baseline)"));
+ assert.ok(code.includes("batch.set(doc(db,patientCollection(),patientId),payload)"));
+ assert.ok(code.includes("batch.set(doc(db,directoryCollection(),patientId)"));
+ assert.ok(code.includes("batch.set(doc(db,patientCollection(),patientId,'visits','baseline'),baseline)"));
  assert.ok(code.includes('await batch.commit()'));
  assert.ok(!code.includes("f.get('patientCode')"));
 });
