@@ -60,12 +60,13 @@ const opt=(value,text)=>'<option value="'+x(value)+'">'+x(text)+'</option>';
 const input=(name,title,type='text',more='')=>'<label>'+title+'<input name="'+name+'" type="'+type+'" '+more+'></label>';
 const select=(name,title,values,lang,required=false)=>'<label>'+title+'<select name="'+name+'" '+(required?'required':'')+'>'+opt('',label('Select…','اختر…',lang))+values.map(e=>typeof e==='string'?opt(e,e):opt(e[0],label(e[1],e[2],lang))).join('')+'</select></label>';
 const checklist=(name,entries,lang)=>'<div class="span2 elora-field-group"><span class="field-label">'+
- label(name==='adrs'?'Adverse drug reactions':'Relevant medical history',name==='adrs'?'التفاعلات الدوائية الضارة':'التاريخ المرضي المهم',lang)+'</span><div class="diagnosis-grid">'+
+ label(name==='adrs'?'Adverse drug reactions':name==='missedReasons'?'Reason for missed doses':'Relevant medical history',name==='adrs'?'التفاعلات الدوائية الضارة':name==='missedReasons'?'سبب فوات الجرعات':'التاريخ المرضي المهم',lang)+'</span><div class="diagnosis-grid">'+
  entries.map(([v,ar])=>'<label class="diagnosis-option"><input type="checkbox" name="'+name+'" value="'+x(v)+'"><span>'+label(v,ar,lang)+'</span></label>').join('')+'</div></div>';
-function yesNo(key,title,lang,requiredYes){
+function yesNo(key,title,lang,allowUnknown=false){
  return '<div class="elora-question"><span>'+title+'</span><div class="elora-answers">'+
  '<label><input type="radio" name="sc_'+key+'" value="yes" required> '+label('Yes','نعم',lang)+'</label>'+
- '<label><input type="radio" name="sc_'+key+'" value="no"> '+label('No','لا',lang)+'</label></div></div>';
+ '<label><input type="radio" name="sc_'+key+'" value="no"> '+label('No','لا',lang)+'</label>'+
+ (allowUnknown?'<label><input type="radio" name="sc_'+key+'" value="unknown"> '+label('Not assessed','لم يقيّم',lang)+'</label>':'')+'</div></div>';
 }
 export function screeningHtml(lang='en'){
  return '<div class="elora-section"><h3>'+label('1 | Screening and baseline','1 | الفحص والزيارة الأساسية',lang)+'</h3>'+
@@ -73,10 +74,21 @@ export function screeningHtml(lang='en'){
  '<div class="field-grid">'+input('consentDate',label('Informed consent date','تاريخ الموافقة المستنيرة',lang),'date','required')+
  input('participantInitials',label('Participant initials (clinic-only)','الأحرف الأولى للمشارك (للعيادة فقط)',lang),'text','maxlength="12" required')+'</div>'+
  '<h4>'+label('Inclusion criteria','معايير الاشتمال',lang)+'</h4>'+
- ELORA_SCREENING.filter(e=>e[3]).map(([key,en,ar,yes])=>yesNo(key,label(en,ar,lang),lang,yes)).join('')+
+ ELORA_SCREENING.filter(e=>e[3]).map(([key,en,ar,yes])=>yesNo(key,label(en,ar,lang),lang)).join('')+
  '<h4>'+label('Exclusion criteria — present?','معايير الاستبعاد — هل هي موجودة؟',lang)+'</h4>'+
- ELORA_SCREENING.filter(e=>!e[3]).map(([key,en,ar,yes])=>yesNo(key,label(en,ar,lang),lang,yes)).join('')+
+ ELORA_SCREENING.filter(e=>!e[3]).map(([key,en,ar,yes])=>yesNo(key,label(en,ar,lang),lang)).join('')+
  '</div>';
+}
+export function screeningOutcomeHtml(lang='en'){
+ return '<div class="elora-section"><h3>'+label('Screening outcome · Not enrolled','نتيجة الفحص · لم يسجل',lang)+'</h3>'+
+ '<p class="help">'+label('Record a coded screening outcome only when permitted by approved study procedures. Do not enter names, initials or contact information in this separate log.','وثّق نتيجة فحص مرمّزة فقط وفق إجراءات الدراسة المعتمدة. لا تدخل أسماء أو أحرفًا أولى أو بيانات اتصال في هذا السجل المنفصل.',lang)+'</p>'+
+ '<div class="field-grid">'+input('screeningDate',label('Screening date','تاريخ الفحص',lang),'date','required')+
+ input('consentDate',label('Consent date, if obtained','تاريخ الموافقة إن تم الحصول عليها',lang),'date')+'</div>'+
+ '<h4>'+label('Inclusion criteria','معايير الاشتمال',lang)+'</h4>'+
+ ELORA_SCREENING.filter(e=>e[3]).map(([key,en,ar,yes])=>yesNo(key,label(en,ar,lang),lang,true)).join('')+
+ '<h4>'+label('Exclusion criteria — present?','معايير الاستبعاد — هل هي موجودة؟',lang)+'</h4>'+
+ ELORA_SCREENING.filter(e=>!e[3]).map(([key,en,ar,yes])=>yesNo(key,label(en,ar,lang),lang,true)).join('')+
+ '<label>'+label('Reason not enrolled (coded clinical reason only)','سبب عدم التسجيل (سبب سريري مرمّز فقط)',lang)+'<textarea name="nonEnrollmentReason" maxlength="400" rows="3" required></textarea></label></div>';
 }
 export function treatmentProfileHtml(lang='en'){
  return '<div class="elora-section"><h3>'+label('2 | Patient and treatment profile','2 | بيانات المريض والعلاج',lang)+'</h3>'+
@@ -109,13 +121,15 @@ export function followupHtml(phase,lang='en'){
  return '<div class="elora-section"><h3>'+label('4 | Follow-up and compliance','4 | المتابعة والالتزام بالعلاج',lang)+'</h3>'+
  '<div class="field-grid">'+
  select('visitStatus',label('Visit status','حالة الزيارة',lang),['Completed','Missed'],lang,true)+
+ input('investigatorCode',label('Investigator code','رمز الباحث',lang),'text','maxlength="40" required')+
  input('prescribedDoses',label('Prescribed doses in period','الجرعات الموصوفة خلال الفترة',lang),'number','min="0" step="1"')+
+ (phase==='followup1'?select('missedDosesReported',label('Missed doses reported? (Month 1)','هل أبلغ المريض عن جرعات فائتة؟ (الشهر الأول)',lang),['No','Yes'],lang):'')+
  input('missedDoses',label('Missed pills (patient report)','عدد الجرعات الفائتة حسب المريض',lang),'number','min="0" step="1"')+
  '<div class="span2 help">'+label('Compliance (%) = (prescribed − missed) / prescribed × 100. Automatically calculated from entered doses.','نسبة الالتزام = (الموصوف − الفائت) ÷ الموصوف × 100. تُحسب تلقائيًا من عدد الجرعات.',lang)+'</div>'+
  checklist('missedReasons',[['NA','لا ينطبق'],['Forgetfulness','النسيان'],['AE','أحداث ضارة'],['Cost','التكلفة'],['Availability','التوفر'],['Concerns','مخاوف'],['Other','أخرى']],lang)+
  '<label class="span2">'+label('Other missed-dose reason','سبب آخر لفوات الجرعات',lang)+'<input name="missedReasonOther" maxlength="200"></label>'+
- select('treatmentStatus',label('Current GLENPA status / strength','الحالة الحالية لـ GLENPA / التركيز',lang),['10/5 mg','25/5 mg','Held','Stopped'],lang,true)+
- select('treatmentChangesStatus',label('Treatment changes, holds or stops','تغييرات العلاج أو إيقافه',lang),['None','Yes'],lang,true)+
+ select('treatmentStatus',label('Current GLENPA status / strength','الحالة الحالية لـ GLENPA / التركيز',lang),['10/5 mg','25/5 mg','Held','Stopped'],lang)+
+ select('treatmentChangesStatus',label('Treatment changes, holds or stops','تغييرات العلاج أو إيقافه',lang),['None','Yes'],lang)+
  '<label class="span2">'+label('Changes including diabetes/lipid drugs','التغييرات بما فيها أدوية السكري والدهون',lang)+'<textarea name="treatmentChanges" maxlength="600" rows="2"></textarea></label>'+
  '<label class="span2">'+label('Date / reason of change','تاريخ / سبب التغيير',lang)+'<textarea name="treatmentChangeReason" maxlength="300" rows="2"></textarea></label>'+
  '</div><h3>'+label('Adverse drug reactions and evaluation','التفاعلات الدوائية الضارة والتقييم',lang)+'</h3>'+
@@ -124,26 +138,42 @@ export function followupHtml(phase,lang='en'){
  '<label class="span2">'+label('Other adverse reaction (specify)','تفاعل ضار آخر (حدد)',lang)+'<input name="otherAdr" maxlength="200"></label>'+
  '<label class="span2">'+label('Concurrent therapy at this visit','العلاجات المصاحبة في هذه الزيارة',lang)+'<textarea name="visitConcurrentTherapy" maxlength="600" rows="2"></textarea></label>'+
  '<label class="span2">'+label('Relevant history at this visit','التاريخ المرضي المهم في هذه الزيارة',lang)+'<textarea name="visitRelevantHistory" maxlength="600" rows="2"></textarea></label>'+
- select('satisfaction',label("Doctor's overall treatment satisfaction","تقييم الطبيب للرضا العام عن العلاج",lang),ELORA_SATISFACTION,lang,true)+
+ select('satisfaction',label("Doctor's overall treatment satisfaction","تقييم الطبيب للرضا العام عن العلاج",lang),ELORA_SATISFACTION,lang)+
  '</div></div>'+
  ((last||phase==='followup1')?'<div class="elora-section"><h3>'+label(last?'5 | Final study status (Month 3)':'Early exit (if applicable)',last?'5 | الوضع النهائي للدراسة (الشهر الثالث)':'خروج مبكر (إن وجد)',lang)+'</h3>'+
- '<p class="help">'+label(last?'Complete final status and investigator details.':'Leave final status blank unless the participant exits early.',last?'أكمل الوضع النهائي وبيانات الباحث.':'اترك الوضع النهائي فارغًا إلا إذا خرج المشارك مبكرًا.',lang)+'</p>'+
+ '<p class="help">'+label(last?'Complete final status and investigator details.':'Leave final status blank unless the participant exits early.',last?'أكمل الوضع النهائي وبيانات الباحث.':'اترك الوضع النهائي فارغًا إلا إذا خرج المشارك مبكرًا.',lang)+' '+label('Retain the approved signed document separately. A recorded name and date are not an electronic signature.','احتفظ بالوثيقة الموقّعة المعتمدة بشكل منفصل. الاسم والتاريخ الموثقان ليسا توقيعًا إلكترونيًا.',lang)+'</p>'+
  '<div class="field-grid">'+select('finalStatus',label('Final study status','الوضع النهائي',lang),last?['Completed','Withdrawal','Lost to follow-up','Others']:['Withdrawal','Lost to follow-up','Others'],lang,last)+
  input('lastContactDate',label('Last contact date','آخر تاريخ تواصل',lang),'date',last?'required':'')+
  '<label class="span2">'+label('Reason for early exit / Other status','سبب الخروج المبكر / وضع آخر',lang)+'<textarea name="earlyExitReason" rows="2" maxlength="400"></textarea></label>'+
- input('investigatorSignature',label('Investigator signature / recorded name','توقيع / اسم الباحث الموثّق',lang),'text',(last?'required ':'')+'maxlength="120"')+
+ input('investigatorSignature',label('Investigator signature reference · recorded name','مرجع توقيع الباحث · الاسم الموثّق',lang),'text',(last?'required ':'')+'maxlength="120"')+
  input('investigatorSignatureDate',label('Investigator signature date','تاريخ توقيع الباحث',lang),'date',last?'required':'')+
  '</div></div>':'')+
  '<div class="elora-section"><h3>'+label('Safety | CIOMS Form','السلامة | نموذج CIOMS',lang)+'</h3>'+
- '<p class="help">'+label('For a suspected adverse drug reaction, complete the applicable CIOMS safety documentation and follow your organization’s pharmacovigilance reporting procedure. Recording an ADR here does not replace safety reporting.','عند الاشتباه بتفاعل دوائي ضار، يجب تعبئة نموذج CIOMS المطلوب واتباع إجراءات اليقظة الدوائية المعتمدة. التسجيل هنا لا يُغني عن الإبلاغ الرسمي.',lang)+'</p>'+
- input('safetyPhysicianSignature',label('Physician signature / recorded name','توقيع / اسم الطبيب المُوثّق',lang),'text','maxlength="120"')+
+ '<p class="help">'+label('For a suspected adverse drug reaction, complete the applicable CIOMS safety documentation and follow your organization’s pharmacovigilance reporting procedure. Recording an ADR here does not replace safety reporting. Retain the approved signed safety form separately.','عند الاشتباه بتفاعل دوائي ضار، يجب تعبئة نموذج CIOMS المطلوب واتباع إجراءات اليقظة الدوائية المعتمدة. التسجيل هنا لا يُغني عن الإبلاغ الرسمي. احتفظ بنموذج السلامة الموقّع المعتمد بشكل منفصل.',lang)+'</p>'+
+ input('safetyPhysicianSignature',label('Physician signature reference · recorded name','مرجع توقيع الطبيب · الاسم الموثّق',lang),'text','maxlength="120"')+
  input('safetySignatureDate',label('Safety signature date','تاريخ توقيع نموذج السلامة',lang),'date')+'</div>';
 }
 const val=(form,key)=>String(form.get(key)||'').trim();
 const num=(form,key,required)=>{const raw=val(form,key);if(!raw){if(required)throw Error(key+' is required');return null}const x=Number(raw);if(!Number.isFinite(x)||x<0||x>100000)throw Error('Invalid '+key);return x};
-const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T12:00:00Z'));
+const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
 const requiredDate=(v,key)=>{if(!validDate(v))throw Error('Invalid '+key);return v};
 const many=(form,name,allowed)=>{const list=form.getAll(name).map(String);if(list.some(x=>!allowed.includes(x)))throw Error('Invalid '+name);return [...new Set(list)]};
+export function readScreeningOutcome(form){
+ const screening={};
+ for(const [key] of ELORA_SCREENING){
+  const v=val(form,'sc_'+key);
+  if(!['yes','no','unknown'].includes(v))throw Error('Screening response missing: '+key);
+  screening[key]=v==='unknown'?null:v==='yes';
+ }
+ const screeningDate=requiredDate(val(form,'screeningDate'),'screening date');
+ const consentDate=val(form,'consentDate');
+ if(screening.consent&&(!validDate(consentDate)||consentDate>screeningDate))throw Error('Enter consent date on or before screening');
+ if(screening.consent!==true&&consentDate)throw Error('Do not record a consent date if consent was not obtained');
+ const nonEnrollmentReason=val(form,'nonEnrollmentReason');
+ if(!nonEnrollmentReason||nonEnrollmentReason.length>400)throw Error('Reason not enrolled is required (maximum 400 characters)');
+ const criteriaMet=ELORA_SCREENING.every(([key,,,expected])=>screening[key]===expected);
+ return {version:ELORA_VERSION,screeningDate,consentDate:consentDate||null,screening,criteriaMet,enrolled:false,nonEnrollmentReason};
+}
 export function readScreening(form,age,hba1c){
  const s={};
  for(const [key,_,__,expected] of ELORA_SCREENING){
@@ -187,19 +217,37 @@ export function readVisitCrf(form,phase){
   if(!['Before','After','Unknown'].includes(relation))throw Error('Baseline sampling relative to dose required');
   return {version:ELORA_VERSION,visitStatus:status,labs,baselineSamplingRelation:relation};
  }
- const prescribedDoses=num(form,'prescribedDoses',false),missedDoses=num(form,'missedDoses',false);
+ const investigatorCode=val(form,'investigatorCode');
+ if(!investigatorCode||investigatorCode.length>40)throw Error('Investigator code required (maximum 40 characters)');
+ const prescribedDoses=num(form,'prescribedDoses',false);
+ let missedDoses=num(form,'missedDoses',false);
+ let missedDosesReported=phase==='followup1'?val(form,'missedDosesReported'):'';
+ if(phase==='followup1'&&completed&&!['No','Yes'].includes(missedDosesReported))throw Error('Record whether missed doses were reported');
+ if(missedDosesReported&&!['No','Yes'].includes(missedDosesReported))throw Error('Invalid missed-dose response');
+ if(missedDosesReported==='No'){
+  if(missedDoses!==null&&missedDoses!==0)throw Error('No missed doses cannot be combined with a positive missed-pill count');
+  missedDoses=0;
+ }else if(missedDosesReported==='Yes'&&(!Number.isInteger(missedDoses)||missedDoses<1))throw Error('Record the number of missed pills when Yes is selected');
  if(prescribedDoses!==null&&(!Number.isInteger(prescribedDoses)||prescribedDoses<1))throw Error('Prescribed doses must be a positive integer');
- if(missedDoses!==null&&(!Number.isInteger(missedDoses)||missedDoses>(prescribedDoses??-1)))throw Error('Missed doses cannot exceed prescribed doses');
+ if(missedDoses!==null&&(!Number.isInteger(missedDoses)||(prescribedDoses!==null&&missedDoses>prescribedDoses)))throw Error('Missed doses cannot exceed prescribed doses');
+ if(!missedDosesReported&&missedDoses!==null)missedDosesReported=missedDoses===0?'No':'Yes';
  const compliance=prescribedDoses===null||missedDoses===null?null:
   Math.round(((prescribedDoses-missedDoses)/prescribedDoses)*10000)/100;
  const reasons=many(form,'missedReasons',['NA','Forgetfulness','AE','Cost','Availability','Concerns','Other']);
  const adrs=many(form,'adrs',ELORA_ADRS.map(x=>x[0]));
  const treatmentStatus=val(form,'treatmentStatus'),changed=val(form,'treatmentChangesStatus');
- if(!['10/5 mg','25/5 mg','Held','Stopped'].includes(treatmentStatus)||!['None','Yes'].includes(changed))
-  throw Error('Treatment status and treatment changes must be recorded');
+ if((completed||treatmentStatus)&&!['10/5 mg','25/5 mg','Held','Stopped'].includes(treatmentStatus)||
+  (completed||changed)&&!['None','Yes'].includes(changed))throw Error('Treatment status and treatment changes must be recorded for a completed visit');
  const satisfaction=val(form,'satisfaction');
- if(!ELORA_SATISFACTION.includes(satisfaction))throw Error('Doctor satisfaction is required');
- const followup={version:ELORA_VERSION,visitStatus:status,labs,
+ if((completed||satisfaction)&&!ELORA_SATISFACTION.includes(satisfaction))throw Error('Doctor satisfaction is required for a completed visit');
+ if(reasons.includes('NA')&&reasons.length>1)throw Error('NA cannot be combined with other missed-dose reasons');
+ if(missedDoses!==null&&missedDoses>0&&reasons.includes('NA'))throw Error('NA does not apply when doses were missed');
+ if(adrs.includes('None')&&adrs.length>1)throw Error('None cannot be combined with adverse reactions');
+ if(reasons.includes('Other')&&!val(form,'missedReasonOther'))throw Error('Specify the other missed-dose reason');
+ if(adrs.includes('Other')&&!val(form,'otherAdr'))throw Error('Specify the other adverse reaction');
+ const safetyName=val(form,'safetyPhysicianSignature'),safetyDate=val(form,'safetySignatureDate');
+ if((safetyName||safetyDate)&&(!safetyName||!validDate(safetyDate)))throw Error('Enter both the safety physician recorded name and date');
+ const followup={version:ELORA_VERSION,visitStatus:status,labs,investigatorCode,missedDosesReported,
   prescribedDoses,missedDoses,compliance,complianceCategory:compliance===null?'Unknown':compliance>=80?'≥80%':'<80%',
   missedReasons:reasons,missedReasonOther:val(form,'missedReasonOther').slice(0,200),
   treatmentStatus,treatmentChangesStatus:changed,treatmentChanges:val(form,'treatmentChanges').slice(0,600),
@@ -235,11 +283,15 @@ export function eloraDetails(patient,visit,lang='en'){
  if(d.baselineSamplingRelation)list.push(row(header(['Baseline sampling relative to first dose','توقيت عينة Baseline']),d.baselineSamplingRelation));
  if(d.visitStatus)list.push(row(header(['Visit status','حالة الزيارة']),d.visitStatus));
  if(d.prescribedDoses!=null)list.push(row(header(['Prescribed doses','الجرعات الموصوفة']),d.prescribedDoses));
+ if(d.missedDosesReported)list.push(row(header(['Missed doses reported?','هل أُبلغ عن جرعات فائتة؟']),d.missedDosesReported));
  if(d.missedDoses!=null)list.push(row(header(['Missed pills','الجرعات الفائتة']),d.missedDoses));
  if(d.compliance!=null)list.push(row(header(['Compliance','الالتزام']),d.compliance+'% ('+d.complianceCategory+')'));
  for(const [key,en,ar] of [
+  ['investigatorCode','Investigator code','رمز الباحث'],
   ['missedReasons','Missed-dose reasons','أسباب فوات الجرعات'],
+  ['missedReasonOther','Other missed-dose reason','سبب آخر لفوات الجرعات'],
   ['treatmentStatus','GLENPA current status','حالة GLENPA'],
+  ['treatmentChangesStatus','Treatment changes recorded?','هل تم تسجيل تغييرات العلاج؟'],
   ['treatmentChanges','Treatment changes','تغييرات العلاج'],
   ['treatmentChangeReason','Date / reason for changes','تاريخ/سبب التغيير'],
   ['adrs','Adverse drug reactions','التفاعلات الدوائية الضارة'],
@@ -250,9 +302,9 @@ export function eloraDetails(patient,visit,lang='en'){
   ['finalStatus','Final study status','الحالة النهائية'],
   ['lastContactDate','Last contact date','آخر تواصل'],
   ['earlyExitReason','Early exit reason','سبب الخروج المبكر'],
-  ['investigatorSignature','Investigator signature / recorded name','توقيع/اسم الباحث'],
+  ['investigatorSignature','Investigator recorded name (signed document retained separately)','اسم الباحث الموثّق (التوقيع محفوظ بشكل منفصل)'],
   ['investigatorSignatureDate','Signature date','تاريخ التوقيع'],
-  ['safetyPhysicianSignature','Safety physician signature','توقيع طبيب السلامة'],
+  ['safetyPhysicianSignature','Safety physician recorded name','اسم طبيب السلامة الموثّق'],
   ['safetySignatureDate','Safety signature date','تاريخ توقيع السلامة']
  ]){
   if(d[key]!==undefined)list.push(row(header([en,ar]),d[key]));

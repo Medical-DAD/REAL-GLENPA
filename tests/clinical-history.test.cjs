@@ -33,7 +33,7 @@ test('medical and complete ELORA visit history remain visible to authorized user
  assert.ok(p.includes('eloraPatientDetails(p,current.language)'));
  const timeline=part('async function showVisits(patient){','function openEnrollForm(){');
  assert.ok(timeline.includes('eloraDetails(patient,v,current.language)'));
- assert.ok(timeline.includes('visit-card completed'));
+ assert.ok(timeline.includes("(isMissed?'pending':'completed')"));
  assert.ok(timeline.includes('visit-card pending'));
  assert.ok(timeline.includes('Not applicable after documented early exit'));
 });
@@ -51,15 +51,15 @@ test('coded CSV includes ELORA screening and safety but excludes patient names',
   assert.ok(csv.includes(k),k);
  }
  assert.ok(!csv.includes('firstName')&&!csv.includes('lastName'));
- assert.ok(html.includes('portal.js?v=elora-crf-20261222-v2'));
+ assert.ok(html.includes('portal.js?v=elora-crf-20261222-v3'));
 });
 
 test('ELORA branding and recovery controls are correctly scoped to the administrator page',()=>{
  const admin=fs.readFileSync('admin.html','utf8');
  for(const page of [html,admin]){
   assert.ok(!page.includes('GLENPA <em>REAL</em>'));
-  assert.ok(page.includes('portal.js?v=elora-crf-20261222-v2'));
-  assert.ok(page.includes('portal.css?v=elora-crf-20261222-v2'));
+  assert.ok(page.includes('portal.js?v=elora-crf-20261222-v3'));
+  assert.ok(page.includes('portal.css?v=elora-crf-20261222-v3'));
  }
  assert.ok(admin.includes('id="forgotPasswordLabel"'));
  assert.ok(admin.includes('id="sendResetLink" type="button"'));
@@ -104,4 +104,20 @@ test('administrator recovery handles failures without leaking account existence 
   assert.equal(a.adminRecovery.phase,phase);assert.equal(a.adminRecovery.pending,false);
  }
  const clinic=mockAdminRecovery({isAdminPage:false});await clinic.requestAdminPasswordReset();assert.equal(clinic.calls.length,0);
+});
+
+test('coded screening outcome is separate from patients and clinics cannot reset other accounts from browser',()=>{
+ const screen=part('function screeningView(){','function clinicalFact(');
+ assert.ok(screen.includes('screeningCollection()'));
+ assert.ok(screen.includes('ELORA-Coded-Screening-Outcomes.csv'));
+ assert.ok(!screen.includes('patientCollection()'));
+ assert.ok(!screen.includes('firstName')&&!screen.includes('lastName'));
+ assert.ok(rules.includes('match /screeningOutcomes/{outcomeId}'));
+ assert.ok(rules.includes('match /demoScreeningOutcomes/{outcomeId}'));
+ assert.ok(rules.includes('allow create: if clinic() && validScreeningOutcome(request.resource.data, outcomeId)'));
+ assert.ok(app.includes('data-resetclinicpin'));
+ assert.ok(app.includes('node manage.cjs reset '));
+ assert.ok(html.includes('id="clinicRecoveryLabel"'));
+ assert.ok(!html.includes('id="sendResetLink"'));
+ assert.ok(app.includes('Publish the current ELORA database rules before recording visits'));
 });

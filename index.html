@@ -4,13 +4,13 @@
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#103447">
 <meta name="referrer" content="no-referrer"><meta http-equiv="Cache-Control" content="no-store">
 <title>ELORA | Study Portal</title>
-<link rel="manifest" href="./manifest.webmanifest?v=elora-crf-20261222-v2"><link rel="icon" href="./icon-192.png">
+<link rel="manifest" href="./manifest.webmanifest?v=elora-crf-20261222-v3"><link rel="icon" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Almarai:wght@300;400;700;800&display=swap">
-<link rel="stylesheet" href="./portal.css?v=elora-crf-20261222-v2">
+<link rel="stylesheet" href="./portal.css?v=elora-crf-20261222-v3">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="./portal.js?v=elora-crf-20261222-v2"></script>
+<script type="module" src="./portal.js?v=elora-crf-20261222-v3"></script>
 </head><body data-portal="clinic">
 <div id="pageLoader" class="page-loader" role="status" aria-live="polite" aria-label="Loading ELORA">
  <div class="page-loader-content">
@@ -37,7 +37,10 @@
 <form id="loginForm" class="panel auth-form"><div class="eyebrow teal">SECURE ACCESS</div><h2 id="loginTitle">Login</h2><p id="loginDesc" class="muted">Access your assigned study workspace.</p>
 <label><span id="usernameLabel">Username</span><input id="username" autocomplete="username" required placeholder="clinic01" maxlength="40"></label>
 <label><span id="passwordLabel">Password</span><input id="password" type="password" autocomplete="current-password" required></label>
-<button id="loginButton" class="cta" type="submit">Enter portal →</button><p class="form-status" id="authMessage" aria-live="polite"></p></form>
+<button id="loginButton" class="cta" type="submit">Enter portal →</button><p class="form-status" id="authMessage" aria-live="polite"></p>
+<details class="admin-recovery" id="clinicRecovery"><summary id="clinicRecoveryLabel">Forgot your clinic PIN?</summary>
+<p class="muted" id="clinicRecoveryHelp">Contact Medical Affairs using the approved support channel. Clinic PINs cannot be retrieved or reset by email from this page.</p>
+<a id="clinicRecoveryContact" href="tel:+96262222200">Contact clinic support</a></details></form>
 </section>
 <section id="appScreen" class="hidden">
 <div class="section-head"><div><div id="scopeCaption" class="eyebrow teal"></div><h1 id="sectionTitle">Study overview</h1><p id="sectionSub" class="muted"></p></div><div class="head-actions"><span id="roleBadge" class="chip"></span></div></div>

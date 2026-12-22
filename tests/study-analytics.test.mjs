@@ -14,7 +14,7 @@ const patients=[
 const v=(phase,date,hba1c,fpg,egfr,weight,creatinine)=>({
  phase,date,hba1c,fpg,egfr,weight,creatinine,dose:'10/5 mg',
  adverseEvent:'',medicationChanges:'',diagnosis:'',notes:'',
- elora:{version:VERSION,visitStatus:'Completed'}
+ elora:{version:VERSION,visitStatus:'Completed',investigatorCode:'INV01'}
 });
 const visits=new Map([
  ['p1',new Map([
@@ -85,4 +85,25 @@ test('administrator analytics remain read-only and role protected',()=>{
  assert.ok(app.includes('id="patientQuality"'));
  assert.ok(!rules.includes('allow read, write: if true;'));
  assert.ok(patientQualityMarkup(patients[0],visits.get('p1')).includes('Data quality'));
+});
+
+test('ELORA charts use Month 1 and Month 3, never Month 6',()=>{
+ const html=patientTrendMarkup(visits.get('p1'));assert.ok(html.includes('Month 1'));assert.ok(html.includes('Month 3'));assert.ok(!html.includes('Month 6'));
+ const arabic=patientTrendMarkup(visits.get('p1'),{ar:true});assert.ok(arabic.includes('الشهر 1'));assert.ok(arabic.includes('الشهر 3'));
+});
+test('missed visits and early exits are not counted as completed or included in paired analyses',()=>{
+ const missed=new Map(visits.get('p1'));
+ missed.set('followup1',{...missed.get('followup1'),elora:{visitStatus:'Missed'}});
+ const early=new Map(visits.get('p1'));
+ early.delete('followup2');early.set('followup1',{...early.get('followup1'),elora:{visitStatus:'Completed',finalStatus:'Withdrawal',investigatorCode:'INV01'}});
+ const stats=aggregateStudy(patients.slice(0,2),new Map([['p1',missed],['p2',early]]),[{id:'clinic01'}],'2027-02-01');
+ assert.equal(stats.visitCounts.followup1,2);
+ assert.equal(stats.completedVisitCounts.followup1,1);
+ assert.equal(stats.missedVisitCounts.followup1,1);
+ assert.equal(stats.notApplicableMonth3,1);
+ assert.equal(stats.completed,0);
+ assert.equal(stats.phases[1].measurements.hba1c.n,1);
+ assert.equal(stats.phases[1].change.hba1c.n,1);
+ assert.ok(reportHtml(stats).includes('Not applicable (early exit)'));
+ assert.ok(clinicSummaryCsv(stats).includes('followup1Missed'));
 });

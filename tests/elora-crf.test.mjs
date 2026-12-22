@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {
  ELORA_VERSION,ELORA_PHASES,ELORA_LABS,ELORA_SCREENING,
  screeningHtml,treatmentProfileHtml,labsHtml,followupHtml,
- readPatientCrf,readVisitCrf,eloraDetails,eloraPatientDetails
+ readScreeningOutcome,readPatientCrf,readVisitCrf,eloraDetails,eloraPatientDetails
 } from '../elora-crf.js';
 const f=()=>new FormData();
 function screeningData(){
@@ -26,7 +26,7 @@ function labs(phase='baseline'){
  x.set('date','2026-10-02');
  x.set('baselineSamplingRelation','Before');
  if(phase!=='baseline'){
-  x.set('visitStatus','Completed');x.set('treatmentStatus','10/5 mg');
+  x.set('visitStatus','Completed');x.set('investigatorCode','INV01');x.set('treatmentStatus','10/5 mg');if(phase==='followup1')x.set('missedDosesReported','No');
   x.set('treatmentChangesStatus','None');x.set('satisfaction','Satisfied');
  }
  return x;
@@ -64,7 +64,7 @@ test('Baseline captures mandatory HbA1c, FPG, weight, eGFR, creatinine and optio
 });
 test('Follow-up 1 captures adherence, ADRs, doctor satisfaction and no lipid panel',()=>{
  const data=labs('followup1');
- data.set('prescribedDoses','30');data.set('missedDoses','6');
+ data.set('prescribedDoses','30');data.set('missedDosesReported','Yes');data.set('missedDoses','6');
  data.append('missedReasons','Forgetfulness');data.append('adrs','UTI');
  const out=readVisitCrf(data,'followup1');
  assert.equal(out.compliance,80);assert.equal(out.complianceCategory,'≥80%');
@@ -134,4 +134,33 @@ test('ELORA branding is consistent without renaming the GLENPA medication',()=>{
  const csv=portal.slice(portal.indexOf('async function exportCodedCSV'),portal.indexOf('async function downloadQR'));
  assert.ok(csv.includes('screeningKeys'));assert.ok(csv.includes('ELORA-Complete-CRF-Coded-History.csv'));
  assert.ok(!csv.includes('firstName'));assert.ok(!csv.includes('lastName'));
+});
+
+test('non-enrollment outcome preserves responses without names or a false patient enrollment',()=>{
+ const data=screeningData();
+ data.set('screeningDate','2026-10-02');
+ data.set('sc_hypersensitivity','yes');data.set('nonEnrollmentReason','Hypersensitivity criterion');
+ data.set('firstName','not retained');data.set('participantInitials','not retained');
+ const out=readScreeningOutcome(data);
+ assert.equal(out.criteriaMet,false);assert.equal(out.enrolled,false);
+ assert.equal(out.screening.hypersensitivity,true);
+ assert.equal(out.nonEnrollmentReason,'Hypersensitivity criterion');
+ assert.ok(!Object.hasOwn(out,'firstName')&&!Object.hasOwn(out,'participantInitials'));
+ data.set('sc_consent','no');assert.throws(()=>readScreeningOutcome(data),/consent date/i);
+ data.delete('consentDate');assert.equal(readScreeningOutcome(data).consentDate,null);
+ data.set('sc_t2dm','unknown');assert.equal(readScreeningOutcome(data).screening.t2dm,null);
+ const ordinary=screeningData();ordinary.set('sc_t2dm','unknown');assert.throws(()=>readPatientCrf(ordinary,58,8.3),/Screening response/);
+ data.delete('nonEnrollmentReason');assert.throws(()=>readScreeningOutcome(data),/reason/i);
+});
+test('Month 1 yes/no is explicit and a missed visit does not force undocumented clinical details',()=>{
+ const complete=labs('followup1');complete.set('prescribedDoses','30');
+ const no=readVisitCrf(complete,'followup1');assert.equal(no.missedDoses,0);assert.equal(no.compliance,100);
+ complete.set('missedDoses','4');assert.throws(()=>readVisitCrf(complete,'followup1'),/positive missed/i);
+ complete.set('missedDosesReported','Yes');assert.equal(readVisitCrf(complete,'followup1').missedDoses,4);
+ const missed=new FormData();missed.set('visitStatus','Missed');missed.set('investigatorCode','INV02');
+ const out=readVisitCrf(missed,'followup1');assert.equal(out.labs.hba1c,null);
+ assert.equal(out.satisfaction,'');assert.equal(out.treatmentStatus,'');assert.equal(out.missedDoses,null);
+ missed.delete('investigatorCode');assert.throws(()=>readVisitCrf(missed,'followup1'),/Investigator code/);
+ assert.ok(followupHtml('followup1','en').includes('Reason for missed doses'));
+ assert.ok(followupHtml('followup1','en').includes('Investigator code'));
 });

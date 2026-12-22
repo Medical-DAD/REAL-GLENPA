@@ -25,9 +25,9 @@ test('static 26 and 03 counts no longer appear on clinic login and hardcoded 03 
  assert.ok(!clinic.includes('<b>03</b>'));
  assert.ok(!app.includes("metric(t('Study visits','زيارات الدراسة'),'03')"));
 });
-test('clinic navigation only contains study records and contact (no My clinic or My account)',()=>{
+test('clinic navigation contains study records, coded screening outcomes and contact (no My clinic or My account)',()=>{
  const part=app.slice(app.indexOf('function renderNav(){'),app.indexOf('function render(){'));
- assert.ok(part.includes("[['patients',t('Study records','سجلات الدراسة')],['contact',t('Contact Us','اتصل بنا')]]"));
+ assert.ok(part.includes("[['patients',t('Study records','سجلات الدراسة')],['screening',t('Screening outcomes','نتائج الفحص')],['contact',t('Contact Us','اتصل بنا')]]"));
  assert.ok(!part.includes("['account',"));
  assert.ok(app.includes("current.view=isAdmin()?'overview':'patients'"));
 });
