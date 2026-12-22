@@ -63,7 +63,7 @@ jobs:
         run: npx firebase emulators:exec --project demo-elora --only firestore "node --test tests/firestore-integration.test.mjs"
 
   validate-crf-layout:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -71,7 +71,7 @@ jobs:
           node-version: '22'
       - name: Install isolated browser test dependencies
         run: |
-          npm install --no-save --ignore-scripts playwright@1.51.1
+          npm install --no-save --ignore-scripts playwright@1.62.1
           npx playwright install --with-deps chromium
       - name: Check desktop and mobile CRF layout in English and Arabic
         run: |
