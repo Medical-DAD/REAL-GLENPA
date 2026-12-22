@@ -189,3 +189,13 @@ details.visit-card summary:focus-visible{outline:2px solid var(--primary);outlin
 body[data-portal="clinic"][data-theme="dark"] .wizard-step :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),select,textarea),
 body[data-portal="clinic"][data-theme="dark"] .patient-search input {background-color:#fff;color:#132936;caret-color:#132936;color-scheme:light;}
 body[data-portal="clinic"] .wizard-step :is(input,textarea)::placeholder,body[data-portal="clinic"] .patient-search input::placeholder {color:#64748b;opacity:1;}
+
+/* Administrator-only password recovery; inherits the current theme and RTL layout. */
+.admin-recovery{margin-top:6px;padding-top:14px;border-top:1px solid var(--line)}
+.admin-recovery summary{cursor:pointer;color:var(--primary);font-weight:750;font-size:14px;min-height:32px}
+.admin-recovery summary:focus-visible{outline:2px solid var(--primary);outline-offset:4px;border-radius:5px}
+.admin-recovery p{font-size:13px;line-height:1.6;margin:10px 0}
+.admin-recovery .quiet{width:100%;margin-top:2px}
+.admin-recovery .recovery-status{color:var(--text);margin:10px 0 0}
+.admin-recovery .recovery-status:empty{display:none}
+.admin-recovery .recovery-status.critical{color:var(--error)}

@@ -1,6 +1,6 @@
 
 import{initializeApp,deleteApp}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,deleteUser,setPersistence,browserSessionPersistence}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,deleteUser,setPersistence,browserSessionPersistence,sendPasswordResetEmail}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import{getFirestore,doc,getDoc,getDocs,collection,query,where,setDoc,updateDoc,writeBatch,serverTimestamp}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 import{firebaseConfig}from'./firebase-config.js';
 import{downloadClinicTemplate,readClinicTemplate}from'./excel-lite.js?v=20261014-excel-fix-v4';
@@ -43,6 +43,7 @@ function updateLanguage(){
  $('loginDesc').textContent=ADMIN_PAGE?t('Authorized Medical Affairs access only.','دخول مخصص للمخولين من القسم الطبي فقط.'):t('Access your assigned study workspace.','ادخل إلى مساحة العمل المخصصة لعيادتك.');
  $('usernameLabel').textContent=t('Username','اسم المستخدم');$('passwordLabel').textContent=t('Password','كلمة المرور');
  $('loginButton').textContent=ADMIN_PAGE?t('Open admin dashboard →','فتح لوحة الأدمن ←'):t('Enter portal →','دخول بوابة الدراسة ←');
+ if(ADMIN_PAGE)renderAdminRecovery();
  if(isAuthorized())render();
 }
 function showLoader(message){
@@ -71,6 +72,44 @@ function errorMessage(err){
  if(code.includes('unavailable'))return t('Database temporarily unavailable. Retry.','قاعدة البيانات غير متاحة مؤقتًا. حاول مجددًا.');
  if(err?.message?.startsWith('No study access profile')||err?.message?.startsWith('Inactive or invalid study access profile'))return t('Firebase login succeeded, but this account has no active study access profile.','تم تسجيل الدخول إلى Firebase، لكن حسابك لا يملك صلاحية دراسة مفعلة.');
  return t('Could not complete operation.','تعذّر إكمال العملية.')+' '+String(err?.message||'').slice(0,140);
+}
+// Administrator recovery sends only to the preconfigured account, never to a user-supplied email.
+const adminRecovery={phase:'idle',pending:false,cooling:false};
+function renderAdminRecovery(){
+ const button=$('sendResetLink');if(!ADMIN_PAGE||!button)return;
+ $('forgotPasswordLabel').textContent=t('Forgot password?','نسيت كلمة المرور؟');
+ $('recoveryHelp').textContent=t('Send a secure password reset link to the registered administrator email address. No study records will be changed.','أرسل رابطًا آمنًا لإعادة تعيين كلمة المرور إلى بريد الأدمن المسجّل. لن يتم تغيير أي من سجلات الدراسة.');
+ button.disabled=adminRecovery.pending||adminRecovery.cooling;
+ button.textContent=adminRecovery.pending?t('Sending…','جارٍ الإرسال…'):t('Send reset link','إرسال رابط إعادة التعيين');
+ const messages={
+  idle:'',
+  sending:t('Requesting a reset link…','جارٍ طلب رابط إعادة التعيين…'),
+  sent:t('If the administrator account is eligible, a reset link has been sent to its registered email address. Check your inbox and spam folder.','إذا كان حساب الأدمن مؤهلاً، فقد تم إرسال رابط إعادة التعيين إلى بريده المسجّل. تحقق من البريد الوارد والبريد غير المرغوب فيه.'),
+  rate:t('Too many requests. Please wait before trying again.','طلبات كثيرة. يرجى الانتظار قبل المحاولة مرة أخرى.'),
+  failed:t('Could not send the reset link. Check your connection and try again.','تعذّر إرسال رابط إعادة التعيين. تحقق من الاتصال وحاول مرة أخرى.')
+ };
+ const message=$('resetMessage');message.textContent=messages[adminRecovery.phase]||'';
+ message.classList.toggle('critical',['rate','failed'].includes(adminRecovery.phase));
+}
+function adminResetCooldown(){
+ adminRecovery.cooling=true;
+ setTimeout(()=>{adminRecovery.cooling=false;renderAdminRecovery()},60000);
+}
+async function requestAdminPasswordReset(){
+ if(!ADMIN_PAGE||adminRecovery.pending||adminRecovery.cooling)return;
+ adminRecovery.pending=true;adminRecovery.phase='sending';renderAdminRecovery();
+ try{
+  await sendPasswordResetEmail(auth,ADMIN_EMAIL);
+  adminRecovery.phase='sent';adminResetCooldown();
+ }catch(err){
+  const code=String(err?.code||'');
+  // Do not reveal whether a registered administrator account exists.
+  if(code==='auth/user-not-found'||code==='auth/user-disabled'){
+   adminRecovery.phase='sent';adminResetCooldown();
+  }else if(code==='auth/too-many-requests'){
+   adminRecovery.phase='rate';adminResetCooldown();
+  }else adminRecovery.phase='failed';
+ }finally{adminRecovery.pending=false;renderAdminRecovery()}
 }
 async function login(username,password,admin){
  const u=parseCode(username);
@@ -1127,6 +1166,7 @@ $('view').addEventListener('submit',e=>{
 $('theme').onclick=themeNext;
 $('language').onclick=()=>{current.language=current.language==='en'?'ar':'en';updateLanguage()};
 $('signout').onclick=()=>safeAction(async()=>{await signOut(auth);current.profile=null;current.user=null;current.patient=null;current.selectedClinic=null;current.patients=[];current.users=[];current.clinics=[];status('');render()});
+if(ADMIN_PAGE&&$('sendResetLink'))$('sendResetLink').onclick=requestAdminPasswordReset;
 $('loginForm').onsubmit=e=>{
  e.preventDefault();
  safeAction(async()=>{setBusy('loginButton',true);try{
@@ -1163,7 +1203,7 @@ settingsTheme();updateLanguage();render();
  let deferred=null;
  function hide(){invitation.classList.add('hidden');try{sessionStorage.setItem('glenpa-install-dismissed','1')}catch(e){}}
  function guideOpen(){
-  $('installGuideTitle').textContent=t('Install ELORA','تثبيت تطبيق جلينبا REAL');
+  $('installGuideTitle').textContent=t('Install ELORA','تثبيت تطبيق ELORA');
   $('installGuideText').textContent=ios?t('Open in Safari → Share → Add to Home Screen → Add.','افتح الموقع عبر Safari ثم مشاركة ← إضافة إلى الشاشة الرئيسية ← إضافة.'):
    t('Open the browser menu (⋮), then choose Install App or Add to Home Screen.','افتح قائمة المتصفح (⋮) ثم اختر تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية.');
   $('installGuideClose').textContent=t('Got it','فهمت');

@@ -4,24 +4,24 @@
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#103447">
 <meta name="referrer" content="no-referrer"><meta http-equiv="Cache-Control" content="no-store">
 <title>ELORA | Administrator</title>
-<link rel="manifest" href="./manifest.webmanifest?v=elora-crf-20261222-v1"><link rel="icon" href="./icon-192.png">
+<link rel="manifest" href="./manifest.webmanifest?v=elora-crf-20261222-v2"><link rel="icon" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Almarai:wght@300;400;700;800&display=swap">
-<link rel="stylesheet" href="./portal.css?v=elora-crf-20261222-v1">
+<link rel="stylesheet" href="./portal.css?v=elora-crf-20261222-v2">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="./portal.js?v=elora-crf-20261222-v1"></script>
+<script type="module" src="./portal.js?v=elora-crf-20261222-v2"></script>
 </head><body data-portal="admin">
 <div id="pageLoader" class="page-loader" role="status" aria-live="polite" aria-label="Loading ELORA">
  <div class="page-loader-content">
   <div class="loader-mark"><img src="./apple-touch-icon.png" alt="" width="62" height="62"><span class="loader-orbit loader-orbit-one"></span><span class="loader-orbit loader-orbit-two"></span></div>
-  <strong>GLENPA <em>REAL</em></strong>
+  <strong>ELORA</strong>
   <span class="loader-subtitle">MEDICAL AFFAIRS · STUDY PORTAL</span>
   <div class="loader-progress" aria-hidden="true"><span></span></div>
   <p id="loaderMessage">Connecting securely to your study workspace…</p>
  </div>
 </div>
-<header class="topbar"><button id="brand" class="brand" type="button" aria-label="ELORA"><img src="./apple-touch-icon.png" alt="" width="42" height="42"><span><strong>GLENPA <em>REAL</em></strong><small>MEDICAL AFFAIRS · STUDY PORTAL</small></span></button>
+<header class="topbar"><button id="brand" class="brand" type="button" aria-label="ELORA"><img src="./apple-touch-icon.png" alt="" width="42" height="42"><span><strong>ELORA</strong><small>MEDICAL AFFAIRS · STUDY PORTAL</small></span></button>
 <div class="toptools"><button id="theme" class="quiet" type="button" title="Change theme">◑</button><button id="language" class="quiet" type="button">العربية</button><button id="signout" class="quiet hidden" type="button">Sign out</button></div></header>
 <aside id="installInvite" class="install-invite hidden" aria-label="Install ELORA">
 <img src="./apple-touch-icon.png" width="48" height="48" alt="" class="install-icon">
@@ -37,7 +37,14 @@
 <form id="loginForm" class="panel auth-form"><div class="eyebrow teal">STUDY ADMINISTRATION</div><h2 id="loginTitle">Administrator login</h2><p id="loginDesc" class="muted">Authorized Medical Affairs access only.</p>
 <label><span id="usernameLabel">Username</span><input id="username" autocomplete="username" required value="msl.admin" readonly maxlength="40"></label>
 <label><span id="passwordLabel">Password</span><input id="password" type="password" autocomplete="current-password" required></label>
-<button id="loginButton" class="cta" type="submit">Open admin dashboard →</button><p class="form-status" id="authMessage" aria-live="polite"></p></form>
+<button id="loginButton" class="cta" type="submit">Open admin dashboard →</button><p class="form-status" id="authMessage" aria-live="polite"></p>
+<details id="adminRecovery" class="admin-recovery">
+<summary id="forgotPasswordLabel">Forgot password?</summary>
+<p id="recoveryHelp" class="muted">Send a secure password reset link to the registered administrator email address. No study records will be changed.</p>
+<button id="sendResetLink" type="button" class="quiet">Send reset link</button>
+<p id="resetMessage" class="recovery-status" role="status" aria-live="polite"></p>
+</details>
+</form>
 </section>
 <section id="appScreen" class="hidden">
 <div class="section-head"><div><div id="scopeCaption" class="eyebrow teal"></div><h1 id="sectionTitle">Study overview</h1><p id="sectionSub" class="muted"></p></div><div class="head-actions"><span id="roleBadge" class="chip"></span></div></div>
