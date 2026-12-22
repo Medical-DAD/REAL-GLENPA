@@ -4,7 +4,8 @@ import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmail
 import{getFirestore,doc,getDoc,getDocs,collection,query,where,setDoc,updateDoc,writeBatch,serverTimestamp}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 import{firebaseConfig}from'./firebase-config.js';
 import{downloadClinicTemplate,readClinicTemplate}from'./excel-lite.js?v=20261014-excel-fix-v4';
-import{STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv}from'./study-analytics.js?v=20261015-report-v1';
+import{STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv}from'./study-analytics.js?v=elora-v1';
+import{ELORA_VERSION,ELORA_PHASES,ELORA_SCREENING,ELORA_LABS,screeningHtml,treatmentProfileHtml,labsHtml,followupHtml,readPatientCrf,readVisitCrf,eloraPatientDetails,eloraDetails}from'./elora-crf.js?v=elora-v1';
 
 const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
 const ADMIN_EMAIL='medicaldepartmentdad@gmail.com';
@@ -15,7 +16,7 @@ const INTERNAL_CLINIC_DOMAIN='glenpa-real.firebaseapp.com';
 const ADMIN_PAGE=document.body.dataset.portal==='admin';
 const WEB_URL='https://medical-dad.github.io/REAL-GLENPA/';
 const $=id=>document.getElementById(id);
-const current={language:'en',theme:'blue',user:null,profile:null,view:'overview',clinics:[],patients:[],users:[],patient:null,selectedClinic:null,visitDocs:new Map(),patientNames:new Map(),nameDirectoryReady:false,bulkRows:null,settings:{studyTitle:'GLENPA REAL',enrollmentEnabled:false},busy:false,alert:'',ready:false};
+const current={language:'en',theme:'blue',user:null,profile:null,view:'overview',clinics:[],patients:[],users:[],patient:null,selectedClinic:null,visitDocs:new Map(),patientNames:new Map(),nameDirectoryReady:false,bulkRows:null,settings:{studyTitle:'ELORA',enrollmentEnabled:false},busy:false,alert:'',ready:false};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const t=(en,ar)=>current.language==='ar'?ar:en;
 const isAdmin=()=>current.profile?.role==='study_oversight';
@@ -196,7 +197,7 @@ function clinicsView(){
    '<td><button class="link" type="button" data-editclinic="'+esc(c.id)+'">'+t('Edit','تعديل')+'</button></td></tr>';
  }).join('')+'</tbody></table></div>');
 }
-// Clinical profile fields mirror the original GLENPA REAL baseline form.
+// Clinical profile fields mirror the original ELORA baseline form.
 // No patient names or other direct identifiers are collected.
 const COMORBIDITIES=[
  ['Hypertension','ارتفاع ضغط الدم'],
@@ -214,8 +215,11 @@ const COMORBIDITIES=[
  ['Asthma','الربو'],
  ['Other','أخرى']
 ];
-const VISIT_PHASES=['baseline','month3','month6'];
-const visitLabel=phase=>({baseline:t('Baseline · Visit 1','الزيارة الأساسية · Baseline'),month3:t('Follow-up 1 · Month 3','المتابعة الأولى · الشهر الثالث'),month6:t('Follow-up 2 · Month 6','المتابعة الثانية · الشهر السادس')})[phase]||phase;
+const LEGACY_PHASES=['baseline','month3','month6'];
+const VISIT_PHASES=ELORA_PHASES;
+const patientVisitPhases=p=>p?.elora?.version===ELORA_VERSION?ELORA_PHASES:LEGACY_PHASES;
+const prevPhase=(p,phase)=>{const list=patientVisitPhases(p),i=list.indexOf(phase);return i>0?list[i-1]:null};
+const visitLabel=phase=>({baseline:t('Baseline · Visit 1','الزيارة الأساسية · Baseline'),followup1:t('Follow-up 1 · Month 1','المتابعة الأولى · الشهر الأول'),followup2:t('Follow-up 2 · Month 3','المتابعة الثانية · الشهر الثالث'),month3:t('Legacy Follow-up · Month 3','متابعة سابقة · الشهر الثالث'),month6:t('Legacy Follow-up · Month 6','متابعة سابقة · الشهر السادس')})[phase]||phase;
 const showValue=value=>value===undefined||value===null||String(value).trim()===''?t('Not recorded','غير مسجّل'):esc(value);
 const labelComorbidity=value=>{const pair=COMORBIDITIES.find(c=>c[0]===value);return pair?t(pair[0],pair[1]):esc(value)};
 function medicationLines(p){
@@ -292,11 +296,12 @@ function patientView(p){
  const clinicalProfile=panel(t('Diabetes profile & medical history','ملف السكري والتاريخ المرضي'),
   '<div class="clinical-kv">'+
   '<div><small>'+t('Sex','الجنس')+'</small><strong>'+(p.sex==='Female'?t('Female','أنثى'):p.sex==='Male'?t('Male','ذكر'):showValue(p.sex))+'</strong></div>'+
-  '<div><small>'+t('Diabetes duration','مدة السكري')+'</small><strong>'+showValue(p.diabetesYears)+' '+t('years','سنة')+'</strong></div>'+
+  '<div><small>'+t('Diabetes duration','مدة السكري')+'</small><strong>'+(p.elora?.diabetesDurationUnknown?t('Unknown (UNK)','غير معروف'):showValue(p.diabetesYears)+' '+t('years','سنة'))+'</strong></div>'+
   '<div><small>'+t('Medical history','التاريخ المرضي')+'</small><strong>'+showValue(p.history)+'</strong></div>'+
   '<div><small>'+t('Comorbidities','الأمراض المصاحبة')+'</small><strong>'+(names.length?names.join('، '):t('Not recorded','غير مسجّلة'))+'</strong></div>'+
   '</div><h3>'+t('Baseline concomitant medications','الأدوية المصاحبة الأساسية')+'</h3>'+
   medicationTable(medicationLines(p))+
+  (p.elora?'<h3>'+t('ELORA CRF · Patient and treatment profile','ELORA CRF · بيانات المريض والعلاج')+'</h3>'+eloraPatientDetails(p,current.language):'')+
   (canWrite?'<div class="actions"><button class="secondary" type="button" id="editMedicalProfile">'+t('Edit medical profile','تعديل التاريخ المرضي والأدوية')+'</button></div>':''));
  return '<div class="actions"><button class="secondary" type="button" id="backPatients">'+(isAdmin()&&current.selectedClinic?t('← Back to clinic patients','← الرجوع إلى مرضى العيادة'):t('← Back to patient registry','← الرجوع إلى سجل المرضى'))+'</button></div>'+ 
  '<div class="patient-name-hero"><h2>'+esc(isAdmin()?clinicPatientLabel(p):patientName(p))+'</h2></div>'+
@@ -318,7 +323,7 @@ function reportsView(){
  if(!isAdmin())return panel(t('Restricted','غير مصرح'),t('Administrator access required.','يتطلب صلاحية الأدمن.'));
  const clinicCounts=current.clinics.map(c=>({id:c.id,n:current.patients.filter(p=>p.clinicCode===c.id).length}));
  const total=current.patients.length,target=current.clinics.length*20;
- return '<div class="reports-hero"><div><div class="report-eyebrow">'+t('GLENPA REAL · EVIDENCE WORKSPACE','GLENPA REAL · مساحة الدراسة')+'</div>'+
+ return '<div class="reports-hero"><div><div class="report-eyebrow">'+t('ELORA · EVIDENCE WORKSPACE','ELORA · مساحة الدراسة')+'</div>'+
  '<h2>'+t('Study reporting, ready in one click','تقارير الدراسة جاهزة بضغطة زر')+'</h2>'+
  '<p>'+t('Generate descriptive results directly from Firestore. Downloads contain no patient names or direct identifiers.','أنشئ تقارير وصفية من بيانات Firestore الفعلية. التنزيلات لا تحتوي أسماء المرضى أو معرّفاتهم الشخصية.')+'</p></div>'+
  '<div class="report-enrollment-pill"><strong>'+total+' / '+target+'</strong><span>'+t('enrolled patients / total target','مريض مسجل / إجمالي المستهدف')+'</span></div></div>'+
@@ -390,14 +395,14 @@ async function runStudyReport(kind){
  const stats=await gatherStudyReport();
  const stamp=new Date().toISOString().slice(0,10);
  if(kind==='html'){
-  downloadTextFile(reportHtml(stats,{ar:current.language==='ar'}),'GLENPA-REAL-Study-Report-'+stamp+'.html','text/html;charset=utf-8');
+  downloadTextFile(reportHtml(stats,{ar:current.language==='ar'}),'ELORA-Study-Report-'+stamp+'.html','text/html;charset=utf-8');
  }else if(kind==='quality'){
   const place=$('studyQualityResults');
   if(place)place.innerHTML=studyQualityView(stats);
  }else if(kind==='issues'){
-  downloadTextFile(qualityCsv(stats),'GLENPA-REAL-Data-Quality-'+stamp+'.csv','text/csv;charset=utf-8');
+  downloadTextFile(qualityCsv(stats),'ELORA-Data-Quality-'+stamp+'.csv','text/csv;charset=utf-8');
  }else if(kind==='clinics'){
-  downloadTextFile(clinicSummaryCsv(stats),'GLENPA-REAL-Clinic-Summary-'+stamp+'.csv','text/csv;charset=utf-8');
+  downloadTextFile(clinicSummaryCsv(stats),'ELORA-Clinic-Summary-'+stamp+'.csv','text/csv;charset=utf-8');
  }
  if(statusEl)statusEl.textContent=t('Report generated from saved Firestore records. Patients: ','تم إنشاء التقرير من سجلات Firestore المحفوظة. المرضى: ')+stats.enrolled+
    (kind==='clinics'?'':t(' · reviewed issues: ',' · ملاحظات الجودة: ')+stats.quality.issues.length)+
@@ -431,7 +436,7 @@ function usersView(){
 function settingsView(){
  if(!isAdmin())return '';
  return panel(t('Study configuration','إعدادات الدراسة'),
- '<form id="settingsForm"><div class="field-grid"><label>'+t('Study title','اسم الدراسة')+'<input name="studyTitle" value="'+esc(current.settings.studyTitle||'GLENPA REAL')+'" maxlength="90" required></label>'+
+ '<form id="settingsForm"><div class="field-grid"><label>'+t('Study title','اسم الدراسة')+'<input name="studyTitle" value="ELORA" maxlength="90" readonly required></label>'+
  '<label>'+t('Patient enrollment','تسجيل المرضى')+'<select name="enrollmentEnabled"><option value="false" '+(!current.settings.enrollmentEnabled?'selected':'')+'>'+t('Disabled','متوقف')+'</option><option value="true" '+(current.settings.enrollmentEnabled?'selected':'')+'>'+t('Enabled','مفعّل')+'</option></select></label></div>'+
  '<div class="actions"><button class="cta" type="submit">'+t('Save to Firestore','حفظ في Firestore')+'</button></div></form>'+
  '<p class="help">'+t('Turn on enrollment only after approving access controls, clinical governance and validation.','لا تفعّل تسجيل المرضى إلا بعد اعتماد الصلاحيات والحوكمة السريرية والتحقق من النظام.')+'</p>');
@@ -461,7 +466,7 @@ function renderQR(){
  const button=$('downloadQR');if(button)button.disabled=true;
  const ctx=c.getContext('2d');const gradient=ctx.createLinearGradient(0,0,960,1220);gradient.addColorStop(0,'#132e46');gradient.addColorStop(.7,'#1a6f73');gradient.addColorStop(1,'#1f9c88');
  ctx.fillStyle=gradient;ctx.fillRect(0,0,960,1220);ctx.textAlign='center';
- ctx.fillStyle='#fff';ctx.font='bold 57px system-ui';ctx.fillText('GLENPA REAL',480,125);
+ ctx.fillStyle='#fff';ctx.font='bold 57px system-ui';ctx.fillText('ELORA',480,125);
  ctx.fillStyle='#c8ece8';ctx.font='25px system-ui';ctx.fillText('STUDY PORTAL · DIGITAL ACCESS',480,172);
  // A QR code is only displayed after the QR library has generated a scannable matrix.
  const square=720,x=120,y=242;
@@ -497,7 +502,7 @@ async function loadRecords(){
     current.patientNames=new Map();current.nameDirectoryReady=false;
    }
   }else{current.patientNames=new Map();current.nameDirectoryReady=false;}
-  try{const settings=await getDoc(doc(db,'siteSettings','main'));current.settings=settings.exists()?settings.data():{studyTitle:'GLENPA REAL',enrollmentEnabled:false}}catch(e){current.settings={studyTitle:'GLENPA REAL',enrollmentEnabled:false}}
+  try{const settings=await getDoc(doc(db,'siteSettings','main'));current.settings=settings.exists()?settings.data():{studyTitle:'ELORA',enrollmentEnabled:false};current.settings.studyTitle='ELORA'}catch(e){current.settings={studyTitle:'ELORA',enrollmentEnabled:false}}
   if(isAdmin()){
    const users=await getDocs(collection(db,'userProfiles'));current.users=users.docs.filter(d=>d.data().clinicCode!=='clinicdemo').map(d=>({id:d.id,...d.data()}));
   }
@@ -511,8 +516,24 @@ async function loadRecords(){
 function eligiblePatientWrite(patient){
  return isClinic()&&patient.clinicCode===clinicKey();
 }
-function getVisitValues(form,phase){
- const f=new FormData(form),date=String(f.get('date')||'').trim();
+function getVisitValues(form,phase,patient=null){
+ if(ELORA_PHASES.includes(phase)){
+  const crf=readVisitCrf(new FormData(form),phase);
+  const f=new FormData(form);
+  const date=String(f.get('date')||'');
+  if(!validDate(date))throw Error(t('Enter a valid visit date.','أدخل تاريخ زيارة صحيحًا.'));
+  const dose=phase==='baseline'?String(f.get('prescribedStrength')||''):
+   ['10/5 mg','25/5 mg'].includes(crf.treatmentStatus)?crf.treatmentStatus:patient?.elora?.prescribedStrength||'';
+  if(!['10/5 mg','25/5 mg'].includes(dose))throw Error('GLENPA strength missing');
+  const l=crf.labs;
+  return {phase,date,hba1c:l.hba1c??null,fpg:l.fpg??null,weight:l.weight??null,
+   egfr:l.egfr??null,creatinine:l.creatinine??null,dose,
+   adverseEvent:(crf.adrs||[]).join(', '),
+   medicationChanges:crf.treatmentChanges||'',
+   diagnosis:crf.relevantHistory||'',notes:'',
+   elora:crf,updatedBy:current.user.uid,updatedAt:serverTimestamp()};
+ }
+  const f=new FormData(form),date=String(f.get('date')||'').trim();
  const hba1c=Number(f.get('hba1c')),fpg=Number(f.get('fpg'));
  const egfr=f.get('egfr')===''?null:Number(f.get('egfr'));
  const weight=f.get('weight')===''?null:Number(f.get('weight'));
@@ -529,39 +550,42 @@ function getVisitValues(form,phase){
   diagnosis:value('diagnosis'),notes:value('notes'),
   updatedBy:current.user.uid,updatedAt:serverTimestamp()};
 }
+
 async function enrollPatient(form){
- if(!isClinic()||current.settings.enrollmentEnabled!==true||!current.nameDirectoryReady)throw Error(t('Enrollment is disabled until the clinic name-directory rules are published.','تسجيل المريض غير متاح قبل نشر قواعد دليل أسماء المرضى في Firebase.'));
- const f=new FormData(form);
- const firstName=String(f.get('firstName')||'').trim();
- const lastName=String(f.get('lastName')||'').trim();
+ if(!isClinic()||current.settings.enrollmentEnabled!==true||!current.nameDirectoryReady)
+  throw Error(t('ELORA enrollment is unavailable until the approved clinic-directory rules are active.','تسجيل ELORA غير متاح قبل تفعيل قواعد دليل العيادات.'));
+ const f=new FormData(form),firstName=String(f.get('firstName')||'').trim(),lastName=String(f.get('lastName')||'').trim();
  const namePattern=/^[\p{L}][\p{L}\p{M}'-]{1,59}$/u;
- if(!namePattern.test(firstName)||!namePattern.test(lastName))throw Error(t('Enter the first and last name as two separate words (2–60 characters each).','أدخل الاسم الأول واسم العائلة، كل واحد كلمة مستقلة من حرفين إلى 60 حرفًا.'));
- // Patient study identifiers are opaque and never need to be memorized by clinicians.
- const random=new Uint8Array(10);crypto.getRandomValues(random); // P- + 20 hex chars = 22, within the Firestore limit
- const id='P-'+Array.from(random,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
- const age=Number(f.get('age')),diabetesYears=Number(f.get('diabetesYears'));
- if(!Number.isInteger(age)||age<18||age>110||!Number.isFinite(diabetesYears)||diabetesYears<0||diabetesYears>100)throw Error(t('Invalid demographic or diabetes values.','قيم العمر أو مدة السكري غير صحيحة.'));
- if(diabetesYears>age)throw Error(t('Years with diabetes cannot exceed the patient age.','لا يمكن أن تزيد مدة الإصابة بالسكري عن عمر المريض.'));
- const medical=readMedicalFields(form);
- if(medical.history.length>1500||medical.otherDiagnoses.length>500||medical.medications.length>1600)throw Error(t('Clinical text exceeds permitted limits.','النص السريري أطول من الحد المسموح.'));
- const clinicCode=clinicKey(),patientId=clinicCode+'_'+id;
- if(current.patients.some(p=>p.id===patientId))throw Error(t('Study ID already exists in this clinic.','رمز هذا المريض موجود مسبقًا في العيادة.'));
+ if(!namePattern.test(firstName)||!namePattern.test(lastName))throw Error(t('Enter first and last names separately.','أدخل الاسم الأول واسم العائلة بشكل منفصل.'));
+ const age=Number(f.get('age')),rawYears=String(f.get('diabetesYears')||'').trim();
+ const elora=readPatientCrf(f,age,Number(f.get('lab_hba1c')));
+ const diabetesYears=elora.diabetesDurationUnknown?null:Number(rawYears);
+ if(!Number.isInteger(age)||age<18||age>75||
+  (!elora.diabetesDurationUnknown&&(!rawYears||!Number.isInteger(diabetesYears)||diabetesYears<0||diabetesYears>age)))
+  throw Error(t('Age or diabetes duration is inconsistent with ELORA eligibility.','العمر أو مدة السكري غير متوافقين مع شروط ELORA.'));
+ if(elora.consentDate>String(f.get('date')||''))throw Error(t('Consent must be obtained no later than the Baseline visit.','يجب الحصول على الموافقة في موعد لا يتجاوز الزيارة الأساسية.'));
+ const participantInitials=String(f.get('participantInitials')||'').trim().slice(0,12);
+ if(!participantInitials||participantInitials.length>12)throw Error('Participant initials required');
+ const relevant=elora.relevantHistory,historyOther=String(f.get('historyOther')||'').trim().slice(0,500);
+ const translate={'Hypertension':'Hypertension','Dyslipidemia':'Dyslipidemia','ASCVD':'Coronary artery disease','HF':'Heart failure','CKD':'Chronic kidney disease','Other':'Other'};
+ const diagnoses=relevant.filter(v=>translate[v]).map(v=>translate[v]);
+ const clinicCode=clinicKey(),random=new Uint8Array(10);crypto.getRandomValues(random);
+ const id='P-'+Array.from(random,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase(),patientId=clinicCode+'_'+id;
  const baseline=getVisitValues(form,'baseline');
- const payload={clinicCode,patientCode:id,age,sex:String(f.get('sex')),diabetesYears,...medical,
-  createdBy:current.user.uid,createdAt:serverTimestamp()};
- // Atomic write: both the patient profile and baseline must succeed together.
+ const payload={clinicCode,patientCode:id,age,sex:String(f.get('sex')),diabetesYears,
+  history:historyOther,diagnoses,otherDiagnoses:historyOther,medications:elora.concurrentTherapy,
+  elora,createdBy:current.user.uid,createdAt:serverTimestamp()};
  const batch=writeBatch(db);
  batch.set(doc(db,patientCollection(),patientId),payload);
  batch.set(doc(db,directoryCollection(),patientId),{
-  clinicCode,firstName,lastName,createdBy:current.user.uid,createdAt:serverTimestamp()
+  clinicCode,firstName,lastName,participantInitials,createdBy:current.user.uid,createdAt:serverTimestamp()
  });
  batch.set(doc(db,patientCollection(),patientId,'visits','baseline'),baseline);
  await batch.commit();
- current.patient=patientId;current.view='patients';
- await loadRecords();
+ current.patient=patientId;current.view='patients';await loadRecords();
  const patient=current.patients.find(p=>p.id===patientId);
  if(patient){render();await showVisits(patient)}
- status(t('Patient and Baseline visit saved together.','تم حفظ المريض وزيارة Baseline معًا.'));
+ status(t('ELORA participant and Baseline saved together.','تم حفظ مشارك ELORA والزيارة الأساسية معًا.'));
 }
 async function updateMedicalProfile(form,patient){
  if(!eligiblePatientWrite(patient))throw Error(t('Only the assigned clinic may edit medical history.','العيادة المسؤولة فقط يمكنها تعديل التاريخ المرضي.'));
@@ -575,23 +599,24 @@ async function updateMedicalProfile(form,patient){
 
 async function saveVisit(form,patient){
  if(!eligiblePatientWrite(patient))throw Error('Visit writing not authorized');
- const phase=String(new FormData(form).get('phase')||'');
- if(!VISIT_PHASES.includes(phase))throw Error('Invalid phase');
- const prior=phase==='month3'?'baseline':phase==='month6'?'month3':null;
+ const phase=String(new FormData(form).get('phase')||''),phases=patientVisitPhases(patient);
+ if(!phases.includes(phase))throw Error('Invalid phase for this patient CRF version');
  const existing=await getDocs(collection(db,patientCollection(),patient.id,'visits'));
- if(existing.docs.some(v=>v.id===phase))throw Error(t('This visit has already been saved.','هذه الزيارة مسجّلة مسبقًا.'));
- const previous=prior?existing.docs.find(v=>v.id===prior):null;
- if(prior&&!previous)throw Error(t('Save the previous visit first.','يجب حفظ الزيارة السابقة أولًا.'));
- const visit=getVisitValues(form,phase);
- if(previous){
-  const prevDate=new Date(previous.data().date+'T12:00:00Z');
-  if(Number.isNaN(prevDate.valueOf()))throw Error('Invalid previous visit date');
-  prevDate.setUTCMonth(prevDate.getUTCMonth()+3);
-  if(visit.date<prevDate.toISOString().slice(0,10))throw Error(t('Follow-up is due at least 3 calendar months after the previous visit.','تُسجل المتابعة بعد 3 أشهر تقويمية على الأقل من الزيارة السابقة.'));
+ if(existing.docs.some(v=>v.id===phase))throw Error(t('This visit has already been saved.','هذه الزيارة مسجلة مسبقًا.'));
+ const previous=prevPhase(patient,phase),prior=previous?existing.docs.find(v=>v.id===previous):null;
+ if(previous&&!prior)throw Error(t('Save the previous visit first.','سجل الزيارة السابقة أولًا.'));
+ const visit=getVisitValues(form,phase,patient);
+ if(prior){
+  const priorDate=prior.data().date;
+  if(visit.date<priorDate)throw Error(t('Follow-up cannot precede the previous visit.','لا يمكن أن يسبق تاريخ المتابعة تاريخ الزيارة السابقة.'));
+  if(!patient.elora){
+   const prevDate=new Date(priorDate+'T12:00:00Z');prevDate.setUTCMonth(prevDate.getUTCMonth()+3);
+   if(visit.date<prevDate.toISOString().slice(0,10))throw Error(t('Legacy follow-up requires 3 calendar months.','المتابعة السابقة تتطلب 3 أشهر تقويمية.'));
+  }
  }
  await setDoc(doc(db,patientCollection(),patient.id,'visits',phase),visit);
  render();await showVisits(patient);
- status(t('Visit saved in the patient history.','تم حفظ الزيارة في سجل المريض.'));
+ status(t('ELORA visit saved in patient history.','تم حفظ زيارة ELORA في سجل المريض.'));
 }
 async function showVisits(patient){
  const container=$('visitsArea');
@@ -601,14 +626,23 @@ async function showVisits(patient){
   if(current.patient!==patient.id||current.view!=='patients'||!$('visitsArea'))return;
   const records=new Map(result.docs.map(d=>[d.id,d.data()]));
   current.visitDocs=records;
-  if($('patientTrends'))$('patientTrends').innerHTML=patientTrendMarkup(records,{ar:current.language==='ar'});
-  if($('patientQuality'))$('patientQuality').innerHTML=patientQualityMarkup(patient,records,{ar:current.language==='ar'});
-  const n=VISIT_PHASES.filter(phase=>records.has(phase)).length;
+  if($('patientTrends'))$('patientTrends').innerHTML=patient.elora?
+   patientTrendMarkup(records,{ar:current.language==='ar'}):
+   '<p class="muted">'+t('Legacy follow-up records are preserved without reinterpretation under the ELORA schedule.','تبقى زيارات النموذج القديم محفوظة دون إعادة تفسيرها وفق مواعيد ELORA.')+'</p>';
+  if($('patientQuality'))$('patientQuality').innerHTML=patient.elora?
+   patientQualityMarkup(patient,records,{ar:current.language==='ar'}):
+   '<p class="muted">'+t('Historical records: use the original study CRF for quality assessment.','السجلات السابقة: يجب الرجوع إلى نموذج الدراسة الأصلي لتقييم الجودة.')+'</p>';
+  const phases=patientVisitPhases(patient);
+  const n=phases.filter(phase=>records.has(phase)).length;
   if($('patientVisitCount'))$('patientVisitCount').textContent=n+' / 3';
   const canWrite=isClinic()&&patient.clinicCode===clinicKey();
-  $('visitsArea').innerHTML=VISIT_PHASES.map((phase,index)=>{
-   const v=records.get(phase),prior=index===0||records.has(VISIT_PHASES[index-1]);
+  $('visitsArea').innerHTML=phases.map((phase,index)=>{
+   const v=records.get(phase),prior=index===0||records.has(phases[index-1]);
+   const endedEarly=Boolean(patient.elora?.version===ELORA_VERSION&&phase==='followup2'&&
+    ['Withdrawal','Lost to follow-up','Others'].includes(records.get('followup1')?.elora?.finalStatus));
    const step='<span class="visit-step">'+(index+1)+'</span>';
+   if(!v&&endedEarly)return '<article class="visit-card completed"><div class="visit-title-line">'+step+
+    '<div><strong>'+visitLabel(phase)+'</strong><div class="muted">'+t('Not applicable after documented early exit','لا تنطبق بعد توثيق الخروج المبكر')+'</div></div></div></article>';
    if(!v)return '<article class="visit-card pending"><div class="visit-title-line">'+step+'<div><strong>'+visitLabel(phase)+'</strong><div class="muted">'+t('Not recorded yet','لم تُسجّل بعد')+'</div></div>'+
     '<span class="visit-status">'+t('Pending','بانتظار التسجيل')+'</span></div>'+
     (canWrite&&prior?'<button class="cta" type="button" data-addvisit="'+phase+'">'+t('Record this visit','تسجيل هذه الزيارة')+'</button>':
@@ -628,7 +662,7 @@ async function showVisits(patient){
    '<div><b>'+t('Concomitant medication changes','التغييرات في الأدوية المصاحبة')+'</b><p>'+showValue(v.medicationChanges)+'</p></div>'+
    '<div><b>'+t('New diagnoses / comorbidities','تشخيصات أو أمراض جديدة')+'</b><p>'+showValue(v.diagnosis)+'</p></div>'+
    '<div><b>'+t('Clinical visit notes','ملاحظات الزيارة')+'</b><p>'+showValue(v.notes)+'</p></div>'+
-   '</div></div></details>';
+   '</div>'+(v.elora?eloraDetails(patient,v,current.language):'')+'</div></details>';
   }).join('');
  }catch(err){
   const target=$('visitsArea');
@@ -638,45 +672,41 @@ async function showVisits(patient){
  }
 }
 function openEnrollForm(){
- const form='<form id="enrollForm" class="patient-wizard">'+
- '<div class="wizard-progress"><div class="wizard-progress-head"><span>'+t('New patient · Guided registration','مريض جديد · تسجيل بخطوات سهلة')+'</span><strong id="wizardProgressText">1 / 3</strong></div>'+
+ const lang=current.language;
+ const html='<form id="enrollForm" class="patient-wizard elora-wizard">'+
+ '<div class="wizard-progress"><div class="wizard-progress-head"><span>'+t('ELORA · Guided CRF','ELORA · تعبئة نموذج الدراسة')+'</span><strong id="wizardProgressText">1 / 3</strong></div>'+
  '<div class="wizard-track"><span id="wizardProgressFill" style="width:33.33%"></span></div></div>'+
  '<section class="wizard-step" data-wizard-step="0">'+
- '<div class="wizard-kicker">'+t('STEP 01 · PATIENT','الخطوة 01 · المريض')+'</div>'+
- '<h2>'+t('What is the patient’s name?','ما اسم المريض؟')+'</h2>'+
- '<p class="muted">'+t('First and last name only. The secure clinic directory stores the name separately from the study records.','الاسم الأول واسم العائلة فقط. يُحفظ الاسم بدليل خاص بالعيادة منفصل عن سجلات الدراسة.')+'</p>'+
- '<div class="field-grid"><label>'+t('First name','الاسم الأول')+'<input name="firstName" maxlength="60" autocomplete="off" required placeholder="'+t('First name','الاسم الأول')+'"></label>'+
- '<label>'+t('Last name','اسم العائلة')+'<input name="lastName" maxlength="60" autocomplete="off" required placeholder="'+t('Family name','اسم العائلة')+'"></label>'+
- '<label>'+t('Age','العمر')+'<input name="age" type="number" min="18" max="110" required></label>'+
- '<label>'+t('Sex','الجنس')+'<select name="sex"><option value="Male">'+t('Male','ذكر')+'</option><option value="Female">'+t('Female','أنثى')+'</option></select></label>'+
- '<label>'+t('Years since type 2 diabetes diagnosis','سنوات الإصابة بالسكري من النوع الثاني')+
- '<input name="diabetesYears" type="number" min="0" max="100" step="1" required></label></div></section>'+
+ '<div class="wizard-kicker">'+t('STEP 01 · PARTICIPANT & ELIGIBILITY','الخطوة 01 · المريض والأهلية')+'</div>'+
+ '<h2>'+t('Participant registration & screening','تسجيل المشارك وفحص الأهلية')+'</h2>'+
+ '<p class="muted">'+t('Clinic-only name used for searching. Screening and consent must match the approved ELORA CRF.','اسم المريض يظهر لعيادته فقط. يجب توثيق الأهلية والموافقة وفق CRF المعتمد.')+'</p>'+
+ '<div class="field-grid">'+
+ '<label>'+t('First name','الاسم الأول')+'<input name="firstName" maxlength="60" autocomplete="off" required></label>'+
+ '<label>'+t('Last name','اسم العائلة')+'<input name="lastName" maxlength="60" autocomplete="off" required></label>'+
+ '<label>'+t('Age (years)','العمر (سنة)')+'<input name="age" type="number" min="18" max="75" required></label>'+
+ '<label>'+t('Gender','الجنس')+'<select name="sex"><option value="Male">'+t('Male','ذكر')+'</option><option value="Female">'+t('Female','أنثى')+'</option></select></label>'+
+ '<label>'+t('Years with diabetes (when known)','سنوات الإصابة بالسكري (إن كانت معروفة)')+'<input name="diabetesYears" type="number" min="0" max="75" step="1"></label></div>'+
+ screeningHtml(lang)+'</section>'+
  '<section class="wizard-step" data-wizard-step="1" hidden>'+
- '<div class="wizard-kicker">'+t('STEP 02 · HISTORY','الخطوة 02 · التاريخ المرضي')+'</div>'+
- '<h2>'+t('Diabetes history and medication','تاريخ السكري والأدوية')+'</h2>'+
- '<p class="muted">'+t('Select comorbidities and record baseline medications, doses and frequency.','اختر الأمراض المصاحبة وسجّل الأدوية الأساسية وجرعاتها وتكرارها.')+'</p>'+
- medicalFields()+'</section>'+
+ '<div class="wizard-kicker">'+t('STEP 02 · TREATMENT PROFILE','الخطوة 02 · بيانات العلاج')+'</div>'+
+ '<h2>'+t('History, GLENPA and concurrent therapies','التاريخ المرضي وGLENPA والعلاجات المصاحبة')+'</h2>'+
+ treatmentProfileHtml(lang)+
+ '<label class="span2">'+t('Other relevant history (specify, if selected)','تاريخ مرضي آخر (اذكر التفاصيل إن اخترت أخرى)')+
+ '<textarea name="historyOther" maxlength="500" rows="2"></textarea></label></section>'+
  '<section class="wizard-step" data-wizard-step="2" hidden>'+
  '<div class="wizard-kicker">'+t('STEP 03 · BASELINE','الخطوة 03 · الزيارة الأساسية')+'</div>'+
- '<h2>'+t('Complete the first visit','أكمل تفاصيل الزيارة الأولى')+'</h2>'+
- '<p class="muted">'+t('Baseline is saved together with the new patient in one operation.','تُحفظ زيارة Baseline مع المريض الجديد في عملية واحدة.')+'</p>'+
- '<div class="field-grid"><label>'+t('Baseline visit date','تاريخ الزيارة الأساسية')+'<input type="date" name="date" required></label>'+
- '<label>HbA1c (%)<input type="number" min="3" max="20" step="0.1" name="hba1c" required></label>'+
- '<label>'+t('Fasting glucose (mg/dL)','السكر الصائم (ملغم/دل)')+'<input type="number" min="30" max="1000" step="1" name="fpg" required></label>'+
- '<label>eGFR (mL/min/1.73m²)<input type="number" min="0" max="200" step="0.1" name="egfr"></label>'+
- '<label>'+t('Weight (kg)','الوزن (كغم)')+'<input type="number" min="1" max="400" step="0.1" name="weight"></label>'+
- '<label>'+t('Glenpa strength','تركيز جلينبا')+'<select name="dose"><option value="10/5 mg">10/5 mg</option><option value="25/5 mg">25/5 mg</option></select></label>'+
- '<label class="span2">'+t('Adverse events','الأحداث الضارة')+'<textarea name="adverseEvent" maxlength="400" rows="2"></textarea></label>'+
- '<label class="span2">'+t('Baseline medication changes','تغييرات الأدوية في الزيارة الأساسية')+'<textarea name="medicationChanges" maxlength="400" rows="2"></textarea></label>'+
- '<label class="span2">'+t('New diagnoses','التشخيصات الجديدة')+'<textarea name="diagnosis" maxlength="400" rows="2"></textarea></label>'+
- '<label class="span2">'+t('Clinical notes','الملاحظات السريرية')+'<textarea name="notes" maxlength="400" rows="2"></textarea></label></div></section>'+
+ '<h2>'+t('Baseline laboratory and clinical data','تحاليل وبيانات الزيارة الأساسية')+'</h2>'+
+ '<div class="field-grid">'+
+ '<label>'+t('Baseline date','تاريخ Baseline')+'<input type="date" name="date" required></label></div>'+
+ labsHtml('baseline',lang)+
+ '<div class="security-note">'+t('Save creates the participant record and Baseline together. GLENPA remains the medicine name; ELORA is the study name.','الحفظ ينشئ سجل المريض وزيارة Baseline معًا. GLENPA هو اسم الدواء وELORA هو اسم الدراسة.')+'</div></section>'+
  '<div class="wizard-actions"><button class="secondary" type="button" id="wizardBack" hidden>'+t('← Previous','← السابق')+'</button>'+
  '<button class="cta" type="button" id="wizardNext">'+t('Continue →','متابعة ←')+'</button>'+
- '<button class="cta" type="submit" id="wizardSave" hidden>'+t('Save patient + Baseline','حفظ المريض والزيارة الأساسية')+'</button>'+
+ '<button class="cta" type="submit" id="wizardSave" hidden>'+t('Save ELORA participant & Baseline','حفظ المشارك والزيارة الأساسية')+'</button>'+
  '<button class="secondary" type="button" data-nav="patients">'+t('Cancel','إلغاء')+'</button></div>'+
- '<p class="wizard-hint">'+t('Enter to continue. No patient data is saved until the final confirmation.','اضغط Enter للمتابعة. لا تُحفظ أي بيانات قبل التأكيد النهائي.')+'</p></form>';
- $('view').innerHTML=panel(t('Patient registration','تسجيل مريض'),form);
- const first=$('view').querySelector('[name="firstName"]');first?.focus();
+ '<p class="wizard-hint">'+t('Nothing is saved before final confirmation. Ineligible participants cannot be enrolled.','لا تُحفظ أي بيانات قبل التأكيد النهائي. لا يمكن تسجيل غير المستوفين لشروط الأهلية.')+'</p></form>';
+ $('view').innerHTML=panel(t('ELORA · Screening & Baseline','ELORA · الفحص والزيارة الأساسية'),html);
+ $('view').querySelector('[name="firstName"]')?.focus();
 }
 function wizardStep(form){
  return Number(form.dataset.wizardStep||0);
@@ -701,6 +731,14 @@ function nextWizardStep(form){
   if(!input.checkValidity()){input.reportValidity();return}
  }
  if(currentStep===0){
+  // Block progression if the participant fails an inclusion or exclusion criterion.
+  for(const [key,english,arabic,expected] of ELORA_SCREENING){
+   const choice=new FormData(form).get('sc_'+key);
+   if(choice!==(expected?'yes':'no')){
+    status(t('Screening not eligible or incomplete: ','الأهلية غير مكتملة أو غير مستوفاة: ')+t(english,arabic),'error');
+    return;
+   }
+  }
   const first=String(new FormData(form).get('firstName')||'').trim(),last=String(new FormData(form).get('lastName')||'').trim();
   const correct=/^[\p{L}][\p{L}\p{M}'-]{1,59}$/u;
   if(!correct.test(first)||!correct.test(last)){status(t('Enter exactly two name parts, without additional spaces.','أدخل الاسم الأول واسم العائلة دون فراغات داخل كل جزء.'),'error');return}
@@ -744,6 +782,23 @@ function openMedicalProfileForm(patient){
  '<div class="actions"><button type="submit" class="cta">'+t('Save medical profile','حفظ الملف الطبي')+'</button></div></form>');
 }
 function openVisitForm(patient,phase){
+ if(patient?.elora?.version===ELORA_VERSION){
+  if(!eligiblePatientWrite(patient)||!ELORA_PHASES.includes(phase))return;
+  if(current.visitDocs?.has(phase))return status(t('This visit is already recorded.','هذه الزيارة مسجلة مسبقًا.'),'error');
+  const previous=prevPhase(patient,phase);
+  if(previous&&!current.visitDocs?.has(previous))return status(t('Complete the preceding visit first.','أكمل الزيارة السابقة أولًا.'),'error');
+  const prior=previous?current.visitDocs.get(previous):null;
+  const form='<form id="visitForm"><input type="hidden" name="phase" value="'+phase+'">'+
+   '<p class="muted">'+t('ELORA CRF · Follow-up 1 at Month 1, Follow-up 2 at Month 3. A missed visit can be documented without inventing laboratory results.','ELORA CRF · المتابعة الأولى في الشهر الأول والثانية في الشهر الثالث. يمكن توثيق الزيارة الفائتة دون اختلاق نتائج مخبرية.')+'</p>'+
+   (prior?'<div class="security-note">'+t('Previous visit','الزيارة السابقة')+': '+visitLabel(previous)+' · '+showValue(prior.date)+'</div>':'')+
+   '<div class="field-grid"><label>'+t('Assessment date','تاريخ التقييم')+'<input type="date" name="date" required></label></div>'+
+   labsHtml(phase,current.language)+followupHtml(phase,current.language)+
+   '<div class="actions"><button type="submit" class="cta">'+t('Save ELORA ','حفظ ELORA ')+visitLabel(phase)+'</button>'+
+   '<button type="button" class="secondary" data-patient="'+esc(patient.id)+'">'+t('Cancel','إلغاء')+'</button></div></form>';
+  $('view').innerHTML=panel(visitLabel(phase)+' · '+esc(patientName(patient)),form);
+  return;
+ }
+
  if(!eligiblePatientWrite(patient)||!VISIT_PHASES.includes(phase))return;
  const previous=phase==='month3'?'baseline':phase==='month6'?'month3':null;
  if(current.visitDocs?.has(phase))return status(t('This visit is already recorded.','هذه الزيارة مسجّلة مسبقًا.'),'error');
@@ -903,33 +958,63 @@ async function importClinicWorkbook(){
 }
 async function updateSettings(form){
  if(!isAdmin())throw Error('Not authorized');
- const f=new FormData(form);const data={studyTitle:String(f.get('studyTitle')||'').slice(0,90),enrollmentEnabled:f.get('enrollmentEnabled')==='true',updatedBy:current.user.uid,updatedAt:serverTimestamp()};
+ const f=new FormData(form);const data={studyTitle:'ELORA',enrollmentEnabled:f.get('enrollmentEnabled')==='true',updatedBy:current.user.uid,updatedAt:serverTimestamp()};
  await setDoc(doc(db,'siteSettings','main'),data,{merge:true});
  await loadRecords();status(t('Study settings saved.','تم حفظ إعدادات الدراسة.'));
 }
 async function exportCodedCSV(){
- const cols=['clinicCode','patientCode','age','sex','diabetesYears','medicalHistory','comorbidities','otherComorbidities','baselineMedications',
-   'visit','visitDate','hba1c','fpg','egfr','weight','dose','adverseEvent','medicationChanges','newDiagnoses','clinicalNotes'];
+ const screeningKeys=ELORA_SCREENING.map(s=>'screening_'+s[0]);
+ const labs=ELORA_LABS.map(s=>'lab_'+s[0]);
+ const cols=['crfVersion','clinicCode','patientCode','age','sex','diabetesYears','diabetesDurationUnknown',
+  'consentDate','eligible',...screeningKeys,'relevantHistory','previousDiabetesTherapy',
+  'treatmentMode','treatmentStartDate','prescribedStrength','concurrentTherapy',
+  'legacyMedicalHistory','legacyComorbidities','legacyMedications','visit','visitDate',
+  ...labs,'cPeptideCondition','baselineSamplingRelation','visitStatus',
+  'prescribedDoses','missedDoses','compliance','complianceCategory','missedReasons','missedReasonOther',
+  'treatmentStatus','treatmentChangesStatus','treatmentChanges','treatmentChangeReason',
+  'adrs','otherAdr','visitConcurrentTherapy','visitRelevantHistory','satisfaction',
+  'finalStatus','lastContactDate','earlyExitReason','investigatorSignature','investigatorSignatureDate',
+  'safetyPhysicianSignature','safetySignatureDate'];
  const rows=[cols];
  for(const p of current.patients){
   const visits=await getDocs(collection(db,patientCollection(),p.id,'visits'));
-  const shared=[p.clinicCode,p.patientCode,p.age,p.sex,p.diabetesYears,p.history,
-   Array.isArray(p.diagnoses)?p.diagnoses.join('; '):'',p.otherDiagnoses,medicationLines(p).replace(/\r?\n/g,'; ')];
-  if(visits.empty){rows.push([...shared,...Array(cols.length-shared.length).fill('')]);continue}
-  for(const visit of visits.docs){
-   const d=visit.data();
-   rows.push([...shared,visit.id,d.date,d.hba1c,d.fpg,d.egfr,d.weight,d.dose,
-    d.adverseEvent,d.medicationChanges,d.diagnosis,d.notes]);
+  const e=p.elora||{};
+  const base={
+   crfVersion:e.version||'Legacy CRF',clinicCode:p.clinicCode,patientCode:p.patientCode,
+   age:p.age,sex:p.sex,diabetesYears:p.diabetesYears,diabetesDurationUnknown:e.diabetesDurationUnknown,
+   consentDate:e.consentDate,eligible:e.eligible,
+   relevantHistory:(e.relevantHistory||[]).join('; '),previousDiabetesTherapy:e.previousDiabetesTherapy,
+   treatmentMode:e.treatmentMode,treatmentStartDate:e.treatmentStartDate,
+   prescribedStrength:e.prescribedStrength,concurrentTherapy:e.concurrentTherapy,
+   legacyMedicalHistory:p.history,legacyComorbidities:(p.diagnoses||[]).join('; '),
+   legacyMedications:medicationLines(p).replace(/\r?\n/g,'; ')
+  };
+  for(const item of ELORA_SCREENING)base['screening_'+item[0]]=e.screening?.[item[0]]??'';
+  const docs=visits.empty?[null]:visits.docs;
+  for(const doc of docs){
+   const v=doc?.data?.()||{},d=v.elora||{},obj={...base,visit:doc?.id||'',visitDate:v.date};
+   for(const lab of ELORA_LABS)obj['lab_'+lab[0]]=d.labs?.[lab[0]]??'';
+   for(const col of cols){
+    if(col in obj)continue;
+    if(col==='cPeptideCondition')obj[col]=d.labs?.cPeptideCondition;
+    else if(col==='baselineSamplingRelation')obj[col]=d.baselineSamplingRelation;
+    else if(col==='visitConcurrentTherapy')obj[col]=d.concurrentTherapy;
+    else if(col==='visitRelevantHistory')obj[col]=d.relevantHistory;
+    else obj[col]=d[col];
+   }
+   rows.push(cols.map(col=>{
+    const val=obj[col];return Array.isArray(val)?val.join('; '):val??'';
+   }));
   }
  }
  const csv=rows.map(row=>row.map(escapeCsv).join(',')).join('\r\n');
  const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
- const link=document.createElement('a');link.href=url;link.download='GLENPA-REAL-Complete-Patient-History.csv';link.click();
+ const link=document.createElement('a');link.href=url;link.download='ELORA-Complete-CRF-Coded-History.csv';link.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function downloadQR(){
  const canvas=$('qrCanvas');if(!canvas||typeof window.QRCode==='undefined')return status(t('QR generator is unavailable.','مولّد QR غير متاح.'),'error');
- const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='GLENPA-REAL-QR.png';a.click();
+ const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='ELORA-QR.png';a.click();
 }
 async function safeAction(job){
  if(current.busy)return;current.busy=true;
@@ -960,8 +1045,8 @@ async function handleClick(e){
   const user=current.users.find(x=>x.id===remove.dataset.removeuser);
   if(!user||user.role!=='clinic'||user.id===current.user.uid||user.removed===true)return;
   const confirmed=window.confirm(t(
-   'Remove '+user.username+' from GLENPA REAL? Access to all study data will be revoked immediately. The underlying Firebase Authentication account must be deleted using the local administrator tool.',
-   'إزالة '+user.username+' من GLENPA REAL؟ سيتم إيقاف وصوله إلى جميع بيانات الدراسة فورًا. حذف الحساب نهائيًا من Firebase Authentication يتطلب أداة الأدمن المحلية.'
+   'Remove '+user.username+' from ELORA? Access to all study data will be revoked immediately. The underlying Firebase Authentication account must be deleted using the local administrator tool.',
+   'إزالة '+user.username+' من ELORA؟ سيتم إيقاف وصوله إلى جميع بيانات الدراسة فورًا. حذف الحساب نهائيًا من Firebase Authentication يتطلب أداة الأدمن المحلية.'
   ));
   if(!confirmed)return;
   await safeAction(async()=>{
@@ -1078,7 +1163,7 @@ settingsTheme();updateLanguage();render();
  let deferred=null;
  function hide(){invitation.classList.add('hidden');try{sessionStorage.setItem('glenpa-install-dismissed','1')}catch(e){}}
  function guideOpen(){
-  $('installGuideTitle').textContent=t('Install GLENPA REAL','تثبيت تطبيق جلينبا REAL');
+  $('installGuideTitle').textContent=t('Install ELORA','تثبيت تطبيق جلينبا REAL');
   $('installGuideText').textContent=ios?t('Open in Safari → Share → Add to Home Screen → Add.','افتح الموقع عبر Safari ثم مشاركة ← إضافة إلى الشاشة الرئيسية ← إضافة.'):
    t('Open the browser menu (⋮), then choose Install App or Add to Home Screen.','افتح قائمة المتصفح (⋮) ثم اختر تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية.');
   $('installGuideClose').textContent=t('Got it','فهمت');

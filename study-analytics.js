@@ -1,14 +1,15 @@
 /**
- * GLENPA REAL – read-only, coded clinical data analytics.
+ * ELORA – read-only, coded clinical data analytics.
  * Pure utilities: no Firebase account data, name directory, or remote services.
  * Charts and reports are descriptive only; no efficacy, causality or trial claims.
  */
-export const STUDY_PHASES=['baseline','month3','month6'];
+export const STUDY_PHASES=['baseline','followup1','followup2'];
 export const STUDY_MEASURES=[
  {key:'hba1c',en:'HbA1c',ar:'السكر التراكمي HbA1c',unit:'%',digits:1,lower:3,upper:20,reviewLower:4,reviewUpper:15},
  {key:'fpg',en:'Fasting plasma glucose',ar:'السكر الصائم',unit:'mg/dL',digits:0,lower:30,upper:1000,reviewLower:50,reviewUpper:500},
  {key:'egfr',en:'eGFR',ar:'معدل الترشيح الكلوي eGFR',unit:'mL/min/1.73m²',digits:1,lower:0,upper:200,reviewLower:0,reviewUpper:150},
- {key:'weight',en:'Weight',ar:'الوزن',unit:'kg',digits:1,lower:1,upper:400,reviewLower:25,reviewUpper:250}
+ {key:'weight',en:'Weight',ar:'الوزن',unit:'kg',digits:1,lower:1,upper:400,reviewLower:25,reviewUpper:250},
+ {key:'creatinine',en:'Serum creatinine',ar:'كرياتينين الدم',unit:'mg/dL',digits:2,lower:0,upper:100,reviewLower:0,reviewUpper:20}
 ];
 export const STUDY_TARGET_PER_CLINIC=20;
 const xml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -32,17 +33,18 @@ export function normalizeVisits(value){
  return new Map();
 }
 export function evaluatePatient(patient,visits,today=new Date().toISOString().slice(0,10)){
+ if(!patient?.elora){return {issues:[{severity:'notice',code:'legacy-crf',en:'Legacy record: excluded from new ELORA follow-up interpretation.',ar:'سجل سابق: لا تُعاد تسمية زياراته وفق نموذج ELORA الجديد.',phase:null}],errorCount:0,warningCount:0,noticeCount:1,visitsRecorded:0,visitsCompleted:false,status:'attention'};}
  const issues=[],v=normalizeVisits(visits),add=(severity,code,en,ar,phase=null)=>issues.push({severity,code,en,ar,phase});
  const patientData=patient||{};
  const age=number(patientData.age),years=number(patientData.diabetesYears);
- if(age===null||age<18||age>110)add('error','age','Age is missing or outside 18–110.','العمر مفقود أو خارج 18–110.');
- if(years===null||years<0||years>100||(age!==null&&years>age))
+ if(age===null||age<18||age>(patientData.elora?75:110))add('error','age','Age is missing or outside 18–110.','العمر مفقود أو خارج 18–110.');
+ if(!patientData.elora?.diabetesDurationUnknown&&(years===null||years<0||years>100||(age!==null&&years>age)))
   add('error','diabetesYears','Review duration of diabetes against patient age.','راجع مدة الإصابة بالسكري مقارنة بعمر المريض.');
- if(!String(patientData.history||'').trim())add('warning','history','Medical/diabetes history is not documented.','التاريخ المرضي وتاريخ السكري غير موثق.');
+ if(!patientData.elora&&!String(patientData.history||'').trim())add('warning','history','Medical/diabetes history is not documented.','التاريخ المرضي وتاريخ السكري غير موثق.');
  if(!Array.isArray(patientData.diagnoses))add('warning','diagnoses','Comorbidities were not structured.','الأمراض المصاحبة غير منظّمة.');
- if(!String(patientData.medications||'').trim())add('notice','medications','Baseline concomitant medications are not documented (confirm none vs missing).','الأدوية المصاحبة الأساسية غير موثقة (تحقق إن كانت غير موجودة أو مفقودة).');
+ if(!patientData.elora&&!String(patientData.medications||'').trim())add('notice','medications','Baseline concomitant medications are not documented (confirm none vs missing).','الأدوية المصاحبة الأساسية غير موثقة (تحقق إن كانت غير موجودة أو مفقودة).');
  if(!v.has('baseline'))add('error','missing-baseline','Baseline visit is missing.','زيارة Baseline مفقودة.');
- const previous=['baseline','month3'];
+ const previous=['baseline','followup1'];
  for(let index=0;index<STUDY_PHASES.length;index++){
   const phase=STUDY_PHASES[index],visit=v.get(phase);
   if(!visit)continue;
@@ -52,13 +54,13 @@ export function evaluatePatient(patient,visits,today=new Date().toISOString().sl
   if(index>0){
    const prior=v.get(previous[index-1]);
    if(!prior)add('error','missing-prior','Preceding scheduled visit is missing.','الزيارة السابقة المطلوبة مفقودة.',phase);
-   else if(validDate(prior.date)&&validDate(visit.date)&&visit.date<addMonths(prior.date,3))
-    add('warning','early-followup','Follow-up occurred less than 3 calendar months after the previous visit.','المتابعة حصلت قبل مرور 3 أشهر تقويمية من الزيارة السابقة.',phase);
+   else if(validDate(prior.date)&&validDate(visit.date)&&visit.date<prior.date)
+    add('error','out-of-order','Follow-up date precedes the previous recorded visit.','تاريخ المتابعة يسبق الزيارة السابقة المسجلة.',phase);
   }
   for(const metric of STUDY_MEASURES){
    const n=number(visit[metric.key]);
    if(n===null){
-    const severity=['hba1c','fpg'].includes(metric.key)?'error':'notice';
+    const severity=visit.elora?.visitStatus==='Missed'?'notice':'error';
     add(severity,'missing-'+metric.key,metric.en+' is missing.',metric.ar+' غير مسجل.',phase);
    }else if(n<metric.lower||n>metric.upper){
     add('error','range-'+metric.key,metric.en+' is outside the permitted entry range.',metric.ar+' خارج النطاق المسموح للإدخال.',phase);
@@ -80,15 +82,16 @@ export function evaluatePatient(patient,visits,today=new Date().toISOString().sl
 }
 export function aggregateStudy(patients,visitsByPatient,clinicList=[],today=new Date().toISOString().slice(0,10)){
  const list=Array.isArray(patients)?patients:[];
+ const legacyCount=list.filter(p=>!p.elora).length;
  const table=visitsByPatient instanceof Map?visitsByPatient:new Map();
  const clinics=(Array.isArray(clinicList)?clinicList:[]).map(c=>{
   const enrolled=list.filter(p=>p.clinicCode===c.id);
-  const visitCounts=STUDY_PHASES.map(phase=>enrolled.filter(p=>normalizeVisits(table.get(p.id)).has(phase)).length);
+  const visitCounts=STUDY_PHASES.map(phase=>enrolled.filter(p=>p.elora&&normalizeVisits(table.get(p.id)).has(phase)).length);
   return {id:c.id,doctorName:c.doctorName||'',enrolled:enrolled.length,target:STUDY_TARGET_PER_CLINIC,
     completion:Math.round(enrolled.length/STUDY_TARGET_PER_CLINIC*100),visitCounts};
  });
  const phaseStats=STUDY_PHASES.map((phase,index)=>{
-  const visits=list.map(p=>normalizeVisits(table.get(p.id)).get(phase)).filter(Boolean);
+  const visits=list.filter(p=>p.elora).map(p=>normalizeVisits(table.get(p.id)).get(phase)).filter(Boolean);
   const measurements={};
   for(const metric of STUDY_MEASURES){
    const data=visits.map(v=>number(v[metric.key])).filter(x=>x!==null);
@@ -97,7 +100,7 @@ export function aggregateStudy(patients,visitsByPatient,clinicList=[],today=new 
   const change={};
   if(index!==0){
    for(const metric of STUDY_MEASURES){
-    const paired=list.map(p=>{
+    const paired=list.filter(p=>p.elora).map(p=>{
      const v=normalizeVisits(table.get(p.id));
      const a=number(v.get('baseline')?.[metric.key]),b=number(v.get(phase)?.[metric.key]);
      return a!==null&&b!==null?b-a:null;
@@ -117,16 +120,16 @@ export function aggregateStudy(patients,visitsByPatient,clinicList=[],today=new 
  }
  const counts=Object.fromEntries(STUDY_PHASES.map(phase=>[phase,phaseStats.find(p=>p.phase===phase).n]));
  return {
-  generatedAt:new Date().toISOString(),today,enrolled:list.length,clinicCount:clinics.length,
+  generatedAt:new Date().toISOString(),today,enrolled:list.length,legacyCount,clinicCount:clinics.length,
   totalTarget:clinics.length*STUDY_TARGET_PER_CLINIC,remaining:Math.max(0,clinics.length*STUDY_TARGET_PER_CLINIC-list.length),
-  visitCounts:counts,completed:list.filter(p=>STUDY_PHASES.every(k=>normalizeVisits(table.get(p.id)).has(k))).length,
+  visitCounts:counts,completed:list.filter(p=>p.elora&&STUDY_PHASES.every(k=>normalizeVisits(table.get(p.id)).has(k))).length,
   clinics,phases:phaseStats,quality:{errors:issues.filter(x=>x.severity==='error').length,
    warnings:issues.filter(x=>x.severity==='warning').length,
    notices:issues.filter(x=>x.severity==='notice').length,
    recordsWithErrors,recordsNeedingAttention,issues}
  };
 }
-const phaseName=(phase,ar)=>({baseline:ar?'Baseline · الأساسية':'Baseline',month3:ar?'المتابعة الأولى · الشهر 3':'Follow-up 1 · Month 3',month6:ar?'المتابعة الثانية · الشهر 6':'Follow-up 2 · Month 6'}[phase]||phase);
+const phaseName=(phase,ar)=>({baseline:ar?'Baseline · الأساسية':'Baseline',followup1:ar?'المتابعة الأولى · الشهر 1':'Follow-up 1 · Month 1',followup2:ar?'المتابعة الثانية · الشهر 3':'Follow-up 2 · Month 3'}[phase]||phase);
 const measureName=(metric,ar)=>ar?metric.ar:metric.en;
 const fmt=(v,d=1)=>v===null||v===undefined?'—':Number(v).toFixed(d);
 function chartSvg(values,metric,ar=false,{width=650,height=226}={}){
@@ -183,9 +186,9 @@ function reportBody(stats,ar){
   [l('Enrolled participants','المشاركون المسجلون'),stats.enrolled],
   [l('Enrollment target','المستهدف'),stats.totalTarget],
   [l('Completed 3 visits','المكملون للزيارات الثلاث'),stats.completed],
-  [l('Records with errors','السجلات ذات أخطاء الجودة'),stats.quality.recordsWithErrors]
+  [l('Legacy CRF records','سجلات CRF السابقة'),stats.legacyCount]
  ].map(([name,n])=>'<div><small>'+xml(name)+'</small><strong>'+n+'</strong></div>').join('')+'</section>';
- const clinicTable='<h2>'+l('Enrollment by clinic','التسجيل حسب العيادة')+'</h2><table><thead><tr><th>'+l('Clinic code','رمز العيادة')+'</th><th>'+l('Enrolled / 20','المسجلون / 20')+'</th><th>'+l('Baseline','الزيارة الأساسية')+'</th><th>'+l('M3 / M6','الشهر 3 / 6')+'</th></tr></thead><tbody>'+
+ const clinicTable='<h2>'+l('Enrollment by clinic','التسجيل حسب العيادة')+'</h2><table><thead><tr><th>'+l('Clinic code','رمز العيادة')+'</th><th>'+l('Enrolled / 20','المسجلون / 20')+'</th><th>'+l('Baseline','الزيارة الأساسية')+'</th><th>'+l('M1 / M3','الشهر 1 / 3')+'</th></tr></thead><tbody>'+
   stats.clinics.map(c=>row(c.id,c.enrolled+' / 20',c.visitCounts[0],c.visitCounts[1]+' / '+c.visitCounts[2])).join('')+'</tbody></table>';
  const measures=STUDY_MEASURES.map(metric=>{
   return '<h3>'+xml(measureName(metric,ar))+' ('+xml(metric.unit)+')</h3><table><thead><tr><th>'+l('Visit','الزيارة')+'</th><th>'+l('Mean','المتوسط')+'</th><th>'+l('Available n','عدد القياسات')+'</th><th>'+l('Mean change from Baseline (paired n)','متوسط التغير عن الأساسية (العدد المتطابق)')+'</th></tr></thead><tbody>'+
@@ -197,12 +200,12 @@ function reportBody(stats,ar){
  ' · '+l('Missing/notes','النواقص والملاحظات')+': '+stats.quality.notices+'</p>'+
  '<p>'+l('Quality issues are descriptive checks only. Missing optional values are identified separately. No missing clinical outcomes are imputed.',
  'فحوصات الجودة وصفية فقط. تُعرض القيم الاختيارية المفقودة بشكل منفصل ولا تُعوض البيانات السريرية المفقودة.')+'</p>';
- return summary+clinicTable+'<h2>'+l('Visit completion','اكتمال الزيارات')+'</h2><p>'+
-  'Baseline: '+stats.visitCounts.baseline+' · Follow-up 1: '+stats.visitCounts.month3+' · Follow-up 2: '+stats.visitCounts.month6+
+ return summary+'<p class="note">'+l('Clinical follow-up metrics below are calculated from ELORA-form records only. Legacy records remain stored but are never relabeled.','تُحتسب مؤشرات المتابعة السريرية أدناه من سجلات نموذج ELORA فقط. تبقى السجلات السابقة محفوظة دون إعادة تصنيف.')+'</p>'+clinicTable+'<h2>'+l('Visit completion','اكتمال الزيارات')+'</h2><p>'+
+  'Baseline: '+stats.visitCounts.baseline+' · Follow-up 1: '+stats.visitCounts.followup1+' · Follow-up 2: '+stats.visitCounts.followup2+
  '</p><h2>'+l('Descriptive clinical outcomes','المؤشرات السريرية الوصفية')+'</h2>'+measures+quality;
 }
 export function reportHtml(stats,{ar=false}={}){
- const title=ar?'تقرير دراسة GLENPA REAL':'GLENPA REAL · Study report';
+ const title=ar?'تقرير دراسة ELORA':'ELORA · Study report';
  const generated=new Date(stats.generatedAt).toLocaleString(ar?'ar-JO':'en-GB');
  const heading=ar?'تقرير مرحلي وصفي مبني على السجلات المحفوظة':'Descriptive interim report from recorded study data';
  return '<!doctype html><html lang="'+(ar?'ar':'en')+'" dir="'+(ar?'rtl':'ltr')+'"><head><meta charset="utf-8">'+

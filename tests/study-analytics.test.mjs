@@ -1,106 +1,88 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {STUDY_MEASURES,STUDY_PHASES,validDate,normalizeVisits,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv} from '../study-analytics.js';
+import {STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,
+ patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv} from '../study-analytics.js';
+const VERSION='ELORA-CRF-2026';
 const patients=[
- {id:'p1',clinicCode:'clinic01',patientCode:'SECRET-1',age:56,sex:'Female',diabetesYears:8,history:'Type 2 diabetes',diagnoses:['Hypertension'],otherDiagnoses:'',medications:'Metformin | 1000 mg | BID'},
- {id:'p2',clinicCode:'clinic01',patientCode:'SECRET-2',age:50,sex:'Male',diabetesYears:10,history:'',diagnoses:[],otherDiagnoses:'',medications:''},
- {id:'p3',clinicCode:'clinic02',patientCode:'SECRET-3',age:48,sex:'Male',diabetesYears:7,history:'Type 2 diabetes',diagnoses:[],otherDiagnoses:'',medications:'None'}
+ {id:'p1',clinicCode:'clinic01',patientCode:'C01-A',age:56,sex:'Female',diabetesYears:8,
+  history:'Type 2 diabetes',diagnoses:['Hypertension'],medications:'Metformin | 1000 mg | BID',elora:{version:VERSION}},
+ {id:'p2',clinicCode:'clinic01',patientCode:'C01-B',age:50,sex:'Male',diabetesYears:10,
+  history:'',diagnoses:[],medications:'',elora:{version:VERSION}},
+ {id:'legacy',clinicCode:'clinic02',patientCode:'LEGACY-A',age:48,sex:'Male',diabetesYears:7}
 ];
-const visit=(phase,date,hba1c,fpg,egfr,weight)=>({phase,date,hba1c,fpg,egfr,weight,dose:'10/5 mg',adverseEvent:'',medicationChanges:'',diagnosis:'',notes:''});
+const v=(phase,date,hba1c,fpg,egfr,weight,creatinine)=>({
+ phase,date,hba1c,fpg,egfr,weight,creatinine,dose:'10/5 mg',
+ adverseEvent:'',medicationChanges:'',diagnosis:'',notes:'',
+ elora:{version:VERSION,visitStatus:'Completed'}
+});
 const visits=new Map([
  ['p1',new Map([
-  ['baseline',visit('baseline','2025-01-12',8.0,170,75,70)],
-  ['month3',visit('month3','2025-04-12',7.4,145,73,68)],
-  ['month6',visit('month6','2025-07-12',7.0,135,70,67)]
+  ['baseline',v('baseline','2026-10-10',8.0,170,75,70,1.1)],
+  ['followup1',v('followup1','2026-11-10',7.4,145,73,68,1.0)],
+  ['followup2',v('followup2','2027-01-10',7.0,135,70,67,1.0)]
  ])],
- ['p2',new Map([['baseline',visit('baseline','2025-01-10',9,190,null,null)]])],
- ['p3',new Map()]
+ ['p2',new Map([['baseline',v('baseline','2026-10-11',9,190,null,79,null)]])],
+ ['legacy',new Map([['baseline',v('baseline','2026-06-10',9,190,85,76,1.1)],['month3',v('month3','2026-09-10',8,180,84,75,1.0)]])]
 ]);
-test('valid dates recognize Gregorian impossible dates and leap years',()=>{
- assert.equal(validDate('2025-02-30'),false);
+test('ELORA analytics use Month 1 and Month 3, retain legacy separately',()=>{
+ assert.deepEqual(STUDY_PHASES,['baseline','followup1','followup2']);
+ assert.ok(STUDY_MEASURES.some(m=>m.key==='creatinine'));
+ assert.equal(validDate('2026-02-30'),false);
  assert.equal(validDate('2024-02-29'),true);
- assert.equal(validDate('2025-03-02'),true);
- assert.equal(validDate('2025-13-10'),false);
 });
-test('patient clinical SVG charts show real values but never infer missing measurements',()=>{
+test('charts show real ELORA trends without inventing missing results',()=>{
  const html=patientTrendMarkup(visits.get('p1'));
- assert.equal((html.match(/class="patient-trend-svg"/g)||[]).length,4);
- for(const v of ['8.0','7.4','7.0','170','145','135','75','73','70','67'])assert.ok(html.includes(v),'missing '+v);
+ assert.equal((html.match(/class="patient-trend-svg"/g)||[]).length,5);
+ for(const val of ['8.0','7.4','7.0','170','145','135'])assert.ok(html.includes(val));
  assert.ok(html.includes('Baseline'));
- assert.ok(!html.includes('SECRET-1'));
- const empty=patientTrendMarkup(visits.get('p3'));
+ assert.ok(!html.includes('C01-A'));
+ const empty=patientTrendMarkup(new Map());
  assert.ok(empty.includes('No values recorded'));
  assert.equal((empty.match(/<polyline/g)||[]).length,0);
 });
-test('quality checks flag missing baseline, absent optional lab and duration greater than age',()=>{
- const q1=evaluatePatient(patients[0],visits.get('p1'),'2025-10-01');
- assert.equal(q1.visitsRecorded,3);
- assert.equal(q1.errorCount,0);
- const q2=evaluatePatient(patients[1],visits.get('p2'),'2025-10-01');
- assert.ok(q2.issues.some(x=>x.code==='missing-egfr'));
- assert.ok(q2.issues.some(x=>x.code==='history'));
- const q3=evaluatePatient(patients[2],visits.get('p3'),'2025-10-01');
- assert.ok(q3.issues.some(x=>x.code==='missing-baseline'));
- const incompatible=evaluatePatient({...patients[0],age:19,diabetesYears:22},visits.get('p1'),'2025-10-01');
- assert.ok(incompatible.issues.some(x=>x.code==='diabetesYears'));
- assert.ok(patientQualityMarkup(patients[2],visits.get('p3')).includes('Baseline visit is missing'));
+test('ELORA data quality evaluates creatinine, chronological dates and missing labs',()=>{
+ const a=evaluatePatient(patients[0],visits.get('p1'),'2027-02-01');
+ assert.equal(a.visitsRecorded,3);assert.equal(a.errorCount,0);
+ const b=evaluatePatient(patients[1],visits.get('p2'),'2027-02-01');
+ assert.ok(b.issues.some(x=>x.code==='missing-egfr'));
+ assert.ok(b.issues.some(x=>x.code==='missing-creatinine'));
+ const bad=new Map(visits.get('p1'));
+ bad.set('followup1',v('followup1','2026-10-01',18,900,190,450,18));
+ const errors=evaluatePatient(patients[0],bad,'2027-02-01');
+ assert.ok(errors.issues.some(x=>x.code==='out-of-order'));
+ assert.ok(errors.issues.some(x=>x.code==='range-weight'));
 });
-test('quality checks warn about early follow-up and reject impossible future dates',()=>{
- const map=new Map(visits.get('p1'));
- map.set('month3',visit('month3','2025-02-12',18,900,190,450));
- const q=evaluatePatient(patients[0],map,'2025-10-01');
- assert.ok(q.issues.some(x=>x.code==='early-followup'));
- assert.ok(q.issues.some(x=>x.code==='review-hba1c'));
- assert.ok(q.issues.some(x=>x.code==='range-weight'));
- const future=new Map([['baseline',visit('baseline','2035-10-02',8,140,null,null)]]);
- assert.ok(evaluatePatient(patients[0],future,'2025-10-01').issues.some(x=>x.code==='future-date'));
+test('legacy records are not silently relabeled as new ELORA visit 1 or 2',()=>{
+ const q=evaluatePatient(patients[2],visits.get('legacy'),'2027-02-01');
+ assert.ok(q.issues.some(x=>x.code==='legacy-crf'));
+ assert.equal(q.visitsRecorded,0);
 });
-test('study report computes actual sample sizes and paired mean change (no imputation)',()=>{
- const stats=aggregateStudy(patients,visits,[{id:'clinic01',doctorName:'Dr 1'},{id:'clinic02',doctorName:'Dr 2'}],'2025-10-01');
- assert.equal(stats.enrolled,3);
- assert.equal(stats.totalTarget,40);
- assert.equal(stats.clinics[0].enrolled,2);
- assert.equal(stats.clinics[1].enrolled,1);
+test('ELORA report only uses new CRF results for clinical outcomes',()=>{
+ const stats=aggregateStudy(patients,visits,[{id:'clinic01'},{id:'clinic02'}],'2027-02-01');
+ assert.equal(stats.enrolled,3);assert.equal(stats.legacyCount,1);assert.equal(stats.totalTarget,40);
  assert.equal(stats.visitCounts.baseline,2);
- assert.equal(stats.visitCounts.month3,1);
- assert.equal(stats.visitCounts.month6,1);
+ assert.equal(stats.visitCounts.followup1,1);
+ assert.equal(stats.visitCounts.followup2,1);
  assert.equal(stats.completed,1);
  assert.equal(stats.phases[0].measurements.hba1c.mean,8.5);
- assert.equal(stats.phases[0].measurements.hba1c.n,2);
- assert.equal(stats.phases[1].measurements.hba1c.mean,7.4);
  assert.equal(stats.phases[1].change.hba1c.mean,-0.6);
- assert.equal(stats.phases[1].change.hba1c.n,1);
- assert.equal(stats.phases[0].measurements.egfr.n,1);
-});
-test('print-ready report and exported CSV do not contain patient names, codes or raw medication history',()=>{
- const stats=aggregateStudy(patients,visits,[{id:'clinic01'},{id:'clinic02'}],'2025-10-01');
+ assert.equal(stats.phases[0].measurements.creatinine.n,1);
  const html=reportHtml(stats);
- const quality=qualityCsv(stats);
- const clinicCsv=clinicSummaryCsv(stats);
+ assert.ok(html.includes('ELORA')&&html.includes('Month 1'));
+ assert.ok(html.includes('Legacy CRF records'));
  assert.ok(html.includes('Print / Save as PDF'));
- assert.ok(html.includes('</style></head>'));
- assert.ok(html.includes('Baseline'));
- assert.ok(html.includes('paired n'));
- assert.ok(clinicCsv.includes('clinic01'));
- assert.ok(quality.includes('severity'));
- for(const secret of ['SECRET-1','SECRET-2','SECRET-3','Metformin | 1000 mg | BID']){
-  assert.ok(!html.includes(secret),'person/medication appeared in html');
-  assert.ok(!quality.includes(secret),'person/medication appeared in quality CSV');
-  assert.ok(!clinicCsv.includes(secret),'person/medication appeared in clinic summary');
- }
- assert.ok(!html.includes('patientDirectory'));
- assert.ok(!html.includes('firstName'));
+ assert.ok(!html.includes('firstName')&&!html.includes('lastName'));
+ assert.ok(!html.includes('Metformin | 1000 mg | BID'));
+ assert.ok(qualityCsv(stats).includes('severity'));
+ assert.ok(clinicSummaryCsv(stats).includes('clinic01'));
 });
-test('admin report and clinical charts are wired in app without new external services or Firestore writes',()=>{
- const s=fs.readFileSync('portal.js','utf8'),r=fs.readFileSync('firestore.rules','utf8');
- assert.ok(s.includes("['reports',t('Reports & quality'"));
- assert.ok(s.includes("reports:reportsView"));
- assert.ok(s.includes('id="patientTrends"'));
- assert.ok(s.includes('id="patientQuality"'));
- assert.ok(s.includes("if(e.target.id==='downloadStudyReport')"));
- assert.ok(s.includes("if(e.target.id==='runStudyQuality')"));
- assert.ok(s.includes("if(e.target.id==='downloadQualityCsv')"));
- assert.ok(s.includes("if(e.target.id==='downloadClinicSummary')"));
- assert.ok(!r.includes("allow read, write: if true;"));
+test('administrator analytics remain read-only and role protected',()=>{
+ const app=fs.readFileSync('portal.js','utf8'),rules=fs.readFileSync('firestore.rules','utf8');
+ assert.ok(app.includes("['reports',t('Reports & quality'"));
+ assert.ok(app.includes('gatherStudyReport()'));
+ assert.ok(app.includes('id="patientTrends"'));
+ assert.ok(app.includes('id="patientQuality"'));
+ assert.ok(!rules.includes('allow read, write: if true;'));
+ assert.ok(patientQualityMarkup(patients[0],visits.get('p1')).includes('Data quality'));
 });

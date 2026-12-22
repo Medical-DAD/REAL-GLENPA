@@ -8,7 +8,7 @@ const begin=source.indexOf('const WEB_URL=');
 const end=source.indexOf('async function handleClick(e){',begin);
 const element=new Map();
 function lookup(id){if(!element.has(id))element.set(id,{textContent:'',innerHTML:'',classList:{add(){},remove(){},toggle(){}},querySelector(){return null}});return element.get(id)}
-const context={console,document:{getElementById:lookup},window:{},Date,URL,FormData};
+const context={console,document:{getElementById:lookup},window:{},Date,URL,FormData,ELORA_PHASES:['baseline','followup1','followup2'],ELORA_VERSION:'ELORA-CRF-2026'};
 vm.createContext(context);
 vm.runInContext(source.slice(begin,end)+"\nglobalThis.testUI={current,clinicsView,clinicDetailView,patientView,clinicPatientLabel,CLINIC_PATIENT_TARGET};",context);
 const ui=context.testUI;

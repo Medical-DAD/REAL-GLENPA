@@ -29,9 +29,9 @@ test('Clinic XLSX template is a valid ZIP package with 26 rows and text-formatte
 });
 test('Patients are enrolled in one atomic batch with a private clinic-only name document',()=>{
  const code=portal.slice(portal.indexOf('async function enrollPatient(form){'),portal.indexOf('async function updateMedicalProfile'));
- assert.ok(code.includes("batch.set(doc(db,'patients',patientId),payload)"));
- assert.ok(code.includes("batch.set(doc(db,'patientDirectory',patientId)"));
- assert.ok(code.includes("batch.set(doc(db,'patients',patientId,'visits','baseline'),baseline)"));
+ assert.ok(code.includes("batch.set(doc(db,patientCollection(),patientId),payload)"));
+ assert.ok(code.includes("batch.set(doc(db,directoryCollection(),patientId)"));
+ assert.ok(code.includes("batch.set(doc(db,patientCollection(),patientId,'visits','baseline'),baseline)"));
  assert.ok(code.includes('await batch.commit()'));
  assert.ok(!code.includes("f.get('patientCode')"));
 });
@@ -41,7 +41,7 @@ test('Patient name can only be read by assigned clinic, not administrator, and c
  assert.ok(rules.includes('existsAfter(/databases/$(database)/documents/patientDirectory/$(patientId))'));
  assert.ok(!rules.includes('allow read, write: if true'));
  const csv=portal.slice(portal.indexOf('async function exportCodedCSV(){'),portal.indexOf('async function downloadQR()'));
- assert.ok(csv.includes('baselineMedications'));
+ assert.ok(csv.includes('legacyMedications')&&csv.includes('concurrentTherapy'));
  assert.ok(!csv.includes('firstName'));
  assert.ok(!csv.includes('lastName'));
 });
