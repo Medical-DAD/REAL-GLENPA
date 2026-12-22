@@ -51,15 +51,15 @@ test('coded CSV includes ELORA screening and safety but excludes patient names',
   assert.ok(csv.includes(k),k);
  }
  assert.ok(!csv.includes('firstName')&&!csv.includes('lastName'));
- assert.ok(html.includes('portal.js?v=elora-crf-20261222-v3'));
+ assert.ok(html.includes('portal.js?v=elora-crf-20261222-v4'));
 });
 
 test('ELORA branding and recovery controls are correctly scoped to the administrator page',()=>{
  const admin=fs.readFileSync('admin.html','utf8');
  for(const page of [html,admin]){
   assert.ok(!page.includes('GLENPA <em>REAL</em>'));
-  assert.ok(page.includes('portal.js?v=elora-crf-20261222-v3'));
-  assert.ok(page.includes('portal.css?v=elora-crf-20261222-v3'));
+  assert.ok(page.includes('portal.js?v=elora-crf-20261222-v4'));
+  assert.ok(page.includes('portal.css?v=elora-crf-20261222-v4'));
  }
  assert.ok(admin.includes('id="forgotPasswordLabel"'));
  assert.ok(admin.includes('id="sendResetLink" type="button"'));
@@ -119,5 +119,33 @@ test('coded screening outcome is separate from patients and clinics cannot reset
  assert.ok(app.includes('node manage.cjs reset '));
  assert.ok(html.includes('id="clinicRecoveryLabel"'));
  assert.ok(!html.includes('id="sendResetLink"'));
- assert.ok(app.includes('Publish the current ELORA database rules before recording visits'));
+ assert.ok(app.includes('Visit recording temporarily unavailable'));
+});
+
+test('clinic availability is explicit, recoverable, and cannot enable enrollment with inaccessible storage',()=>{
+ const source=part('function enrollmentAvailability(){','function patientsView(){');
+ const current={settingsReady:true,settings:{enrollmentEnabled:true},nameDirectoryReady:true,screeningReady:true};
+ let authorized=true,clinic=true;
+ const api=new Function('current','isAuthorized','isClinic','t',source+';return {enrollmentAvailability,enrollmentControls};')(current,()=>authorized,()=>clinic,en=>en);
+ assert.equal(api.enrollmentAvailability(),'ready');
+ assert.match(api.enrollmentControls('ready'),/id="newPatientBtn"/);
+ for(const key of ['settingsReady','nameDirectoryReady','screeningReady']){
+   current[key]=false;
+   assert.equal(api.enrollmentAvailability(),'unavailable');
+   assert.match(api.enrollmentControls('unavailable'),/disabled/);
+   assert.match(api.enrollmentControls('unavailable'),/id="refreshEnrollment"/);
+   assert.doesNotMatch(api.enrollmentControls('unavailable'),/newPatientBtn|rules|security/i);
+   current[key]=true;
+ }
+ current.settings.enrollmentEnabled=false;
+ assert.equal(api.enrollmentAvailability(),'disabled');
+ current.settings.enrollmentEnabled=true;
+ clinic=false;assert.equal(api.enrollmentAvailability(),'unauthorized');
+ assert.equal(api.enrollmentControls('unauthorized'),'');
+ clinic=true;authorized=false;assert.equal(api.enrollmentAvailability(),'unauthorized');
+ assert.ok(app.includes('getDocsFromServer(query(collection(db,directoryCollection())'));
+ assert.ok(app.includes('getDocsFromServer(query(collection(db,screeningCollection())'));
+ assert.ok(app.includes("getDocFromServer(doc(db,'siteSettings','main'))"));
+ assert.ok(app.includes("if(enrollmentAvailability()!=='ready')"));
+ assert.ok(!app.includes('New enrollment requires publication of the current ELORA database rules'));
 });

@@ -1,11 +1,11 @@
 
 import{initializeApp,deleteApp}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,deleteUser,setPersistence,browserSessionPersistence,sendPasswordResetEmail}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import{getFirestore,doc,getDoc,getDocs,collection,query,where,setDoc,updateDoc,writeBatch,serverTimestamp}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import{getFirestore,doc,getDoc,getDocs,getDocFromServer,getDocsFromServer,collection,query,where,setDoc,updateDoc,writeBatch,serverTimestamp}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 import{firebaseConfig}from'./firebase-config.js';
 import{downloadClinicTemplate,readClinicTemplate}from'./excel-lite.js?v=20261014-excel-fix-v4';
-import{STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv}from'./study-analytics.js?v=elora-alignment-v3';
-import{ELORA_VERSION,ELORA_PHASES,ELORA_SCREENING,ELORA_LABS,screeningHtml,screeningOutcomeHtml,treatmentProfileHtml,labsHtml,followupHtml,readScreeningOutcome,readPatientCrf,readVisitCrf,eloraPatientDetails,eloraDetails}from'./elora-crf.js?v=elora-alignment-v3';
+import{STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv}from'./study-analytics.js?v=elora-alignment-v4';
+import{ELORA_VERSION,ELORA_PHASES,ELORA_SCREENING,ELORA_LABS,screeningHtml,screeningOutcomeHtml,treatmentProfileHtml,labsHtml,followupHtml,readScreeningOutcome,readPatientCrf,readVisitCrf,eloraPatientDetails,eloraDetails}from'./elora-crf.js?v=elora-alignment-v4';
 
 const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
 const ADMIN_EMAIL='medicaldepartmentdad@gmail.com';
@@ -16,7 +16,7 @@ const INTERNAL_CLINIC_DOMAIN='glenpa-real.firebaseapp.com';
 const ADMIN_PAGE=document.body.dataset.portal==='admin';
 const WEB_URL='https://medical-dad.github.io/REAL-GLENPA/';
 const $=id=>document.getElementById(id);
-const current={language:'en',theme:'blue',user:null,profile:null,view:'overview',clinics:[],patients:[],users:[],patient:null,selectedClinic:null,visitDocs:new Map(),patientNames:new Map(),nameDirectoryReady:false,screeningOutcomes:[],screeningReady:false,bulkRows:null,settings:{studyTitle:'ELORA',enrollmentEnabled:false},busy:false,alert:'',ready:false};
+const current={language:'en',theme:'blue',user:null,profile:null,view:'overview',clinics:[],patients:[],users:[],patient:null,selectedClinic:null,visitDocs:new Map(),patientNames:new Map(),nameDirectoryReady:false,screeningOutcomes:[],screeningReady:false,settingsReady:false,bulkRows:null,settings:{studyTitle:'ELORA',enrollmentEnabled:false},busy:false,alert:'',ready:false};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const t=(en,ar)=>current.language==='ar'?ar:en;
 const isAdmin=()=>current.profile?.role==='study_oversight';
@@ -305,25 +305,39 @@ function readMedicalFields(form){
 
 function patientName(p){
  const entry=current.patientNames.get(p.id);
- return entry?entry.firstName+' '+entry.lastName:t('Patient name not recorded','اسم المريض غير مسجل');
+ return entry?entry.firstName+' '+entry.lastName:(p.patientCode||t('Patient name not recorded','اسم المريض غير مسجل'));
 }
 const normalizeSearch=value=>String(value||'').normalize('NFKD').replace(/[\u064B-\u065F\u0670]/g,'').toLocaleLowerCase().trim().replace(/\s+/g,' ');
+function enrollmentAvailability(){
+ if(!isAuthorized()||!isClinic())return 'unauthorized';
+ if(!current.settingsReady)return 'unavailable';
+ if(current.settings.enrollmentEnabled!==true)return 'disabled';
+ return current.nameDirectoryReady&&current.screeningReady?'ready':'unavailable';
+}
+function enrollmentAvailabilityText(state){
+ return state==='disabled'?t('Enrollment is paused','التسجيل متوقف مؤقتًا'):t('Enrollment temporarily unavailable','التسجيل غير متاح مؤقتًا');
+}
+function enrollmentControls(state){
+ if(state==='unauthorized')return '';
+ if(state==='ready')return '<button class="cta" id="newPatientBtn">'+t('+ Enroll patient','+ تسجيل مريض')+'</button>';
+ return '<button class="cta" type="button" disabled>'+enrollmentAvailabilityText(state)+'</button>'+
+ '<button class="secondary" type="button" id="refreshEnrollment">'+t('Refresh','تحديث')+'</button>';
+}
 function patientsView(){
- const enrollment=isClinic()&&current.settings.enrollmentEnabled===true&&current.nameDirectoryReady&&current.screeningReady;
+ const enrollment=enrollmentAvailability();
  const myList=isAdmin()?current.patients:current.patients.filter(p=>p.clinicCode===clinicKey());
  const patient=current.patient&&myList.find(x=>x.id===current.patient);
  if(patient)return patientView(patient);
  const search=isClinic()?'<label class="patient-search">'+t('Search patients by first and last name','ابحث عن المريض بالاسم الأول واسم العائلة')+
  '<input id="patientSearch" type="search" autocomplete="off" placeholder="'+t('Type the patient name…','اكتب اسم المريض…')+'"></label>':'';
- const directoryNotice=isClinic()&&!current.nameDirectoryReady?'<div class="notice">'+t('Patient names are not available yet. Publish the updated Firestore Security Rules before adding named patients.','دليل أسماء المرضى غير متاح بعد. انشر قواعد Firestore الجديدة قبل تسجيل مرضى بأسمائهم.')+'</div>':'';
- const heading='<div class="row"><p class="muted">'+t('Clinic staff can search patient names. Study reporting remains coded.','العيادة تستطيع البحث باسم المريض، بينما تبقى بيانات الدراسة مرمّزة.')+'</p>'+
- '<div class="actions">'+(enrollment?'<button class="cta" id="newPatientBtn">'+t('+ Enroll patient','+ تسجيل مريض')+'</button>':'')+
+ const heading='<div class="row"><p class="muted">'+(isAdmin()?t('Coded study records','سجلات الدراسة المرمّزة'):
+ current.nameDirectoryReady?t('Search by patient name. Study reporting remains coded.','ابحث باسم المريض. تبقى بيانات الدراسة مرمّزة.'):t('Patient name search temporarily unavailable.','البحث بأسماء المرضى غير متاح مؤقتًا.'))+'</p>'+
+ '<div class="actions">'+enrollmentControls(enrollment)+
  '<button class="secondary" id="exportCsvBtn">'+t('Export coded study data','تصدير بيانات الدراسة المرمّزة')+'</button></div></div>';
- const notice=isClinic()&&!enrollment?'<div class="notice">'+(current.screeningReady?t('New enrollment is currently disabled.','تسجيل المرضى الجدد متوقف حاليًا.'):t('New enrollment requires publication of the current ELORA database rules. Existing records remain readable.','يتطلب التسجيل الجديد نشر قواعد قاعدة البيانات الحالية لدراسة ELORA. تبقى السجلات الحالية متاحة للقراءة.'))+'</div>':'';
- return panel(t('Patient registry','سجل المرضى'),heading+notice+directoryNotice+search+
+ return panel(t('Patient registry','سجل المرضى'),heading+(current.nameDirectoryReady?search:'')+
  '<div class="table-scroll"><table><thead><tr><th>'+t('Patient','المريض')+'</th><th>'+t('Clinic','العيادة')+'</th><th>'+t('Age / Sex','العمر / الجنس')+'</th><th>'+t('Diabetes years','سنوات السكري')+'</th><th>'+t('History','السجل')+'</th></tr></thead><tbody>'+
  myList.map(p=>'<tr class="patient-list-row" data-patient-search="'+esc(normalizeSearch(patientName(p)))+'">'+
- '<td><b>'+esc(patientName(p))+'</b></td>'+
+ '<td><b>'+(isAdmin()?clinicPatientLabel(p):esc(patientName(p)))+'</b></td>'+
  '<td>'+esc(p.clinicCode)+'</td><td>'+esc(p.age)+' / '+esc(p.sex)+'</td><td>'+esc(p.diabetesYears)+'</td>'+
  '<td><button class="link" data-patient="'+esc(p.id)+'">'+t('View patient','عرض الملف')+'</button></td></tr>').join('')+
  '</tbody></table></div>'+'<p id="patientSearchEmpty" class="empty hidden">'+t('No matching patients.','لا يوجد مرضى مطابقون للبحث.')+'</p>'+
@@ -332,9 +346,9 @@ function patientsView(){
 function screeningView(){
  if(!isAuthorized())return '';
  if(!current.screeningReady)return panel(t('Screening outcomes','نتائج الفحص'),
- '<p class="muted">'+t('Screening outcome storage is unavailable. Publish the current approved study database rules before using this section. Existing patient records are unaffected.','سجل نتائج الفحص غير متاح. يجب نشر قواعد قاعدة البيانات المعتمدة الحالية قبل استخدام هذا القسم. سجلات المرضى الحالية لا تتأثر.')+'</p>');
+ '<p class="muted">'+t('Screening records temporarily unavailable.','سجلات الفحص غير متاحة مؤقتًا.')+'</p><button class="secondary" type="button" id="refreshEnrollment">'+t('Refresh','تحديث')+'</button>');
  const rows=current.screeningOutcomes;
- const intake=isClinic()&&current.settings.enrollmentEnabled===true?
+ const intake=isClinic()&&current.settingsReady&&current.settings.enrollmentEnabled===true?
  '<button type="button" class="cta" id="newScreeningOutcome">'+t('Record not enrolled','تسجيل حالة لم يتم تسجيلها')+'</button>':'';
  const detail=r=>ELORA_SCREENING.filter(([key,,,expected])=>r.screening?.[key]!==expected).map(([key,en,ar])=>esc(t(en,ar)+(r.screening?.[key]===null?' ('+t('Not assessed','لم يقيّم')+')':''))).join(' · ');
  return panel(t('Coded screening outcomes','نتائج الفحص المرمّزة'),
@@ -345,12 +359,12 @@ function screeningView(){
  (!rows.length?'<p class="muted">'+t('No screening outcomes recorded.','لا توجد نتائج فحص مسجلة.')+'</p>':''));
 }
 function openScreeningOutcomeForm(){
- if(!isClinic()||!current.screeningReady||current.settings.enrollmentEnabled!==true)return;
+ if(!isClinic()||!current.screeningReady||!current.settingsReady||current.settings.enrollmentEnabled!==true)return;
  $('view').innerHTML=panel(t('Record screening outcome · Not enrolled','تسجيل نتيجة الفحص · لم يتم التسجيل'),
  '<form id="screeningOutcomeForm">'+screeningOutcomeHtml(current.language)+'<div class="actions"><button class="cta" type="submit">'+t('Save coded outcome','حفظ النتيجة المرمّزة')+'</button><button class="secondary" type="button" data-nav="screening">'+t('Cancel','إلغاء')+'</button></div></form>');
 }
 async function saveScreeningOutcome(form){
- if(!isClinic()||!current.screeningReady||current.settings.enrollmentEnabled!==true)throw Error('Screening outcome not authorized');
+ if(!isClinic()||!current.screeningReady||!current.settingsReady||current.settings.enrollmentEnabled!==true)throw Error('Screening outcome not authorized');
  const outcome=readScreeningOutcome(new FormData(form));
  const today=new Date().toISOString().slice(0,10);
  if(outcome.screeningDate>today)throw Error('Screening date cannot be in the future');
@@ -388,7 +402,7 @@ function patientView(p){
   (p.elora?'<h3>'+t('ELORA CRF · Patient and treatment profile','ELORA CRF · بيانات المريض والعلاج')+'</h3>'+eloraPatientDetails(p,current.language):'')+
   (canWrite?'<div class="actions"><button class="secondary" type="button" id="editMedicalProfile">'+t('Edit medical profile','تعديل التاريخ المرضي والأدوية')+'</button></div>':''));
  return '<div class="actions"><button class="secondary" type="button" id="backPatients">'+(isAdmin()&&current.selectedClinic?t('← Back to clinic patients','← الرجوع إلى مرضى العيادة'):t('← Back to patient registry','← الرجوع إلى سجل المرضى'))+'</button></div>'+ 
- '<div class="patient-name-hero"><h2>'+esc(isAdmin()?clinicPatientLabel(p):patientName(p))+'</h2></div>'+
+ '<div class="patient-name-hero"><h2>'+(isAdmin()?clinicPatientLabel(p):esc(patientName(p)))+'</h2></div>'+
  (canWrite&&current.nameDirectoryReady?'<div class="actions"><button class="secondary" id="editPatientName">'+t(fullName?'Correct patient name':'Add patient name',fullName?'تصحيح اسم المريض':'إضافة اسم المريض')+'</button></div>':'')+
  '<div class="grid">'+metric(t('Age','العمر'),esc(p.age))+
  metric(t('Recorded study visits','الزيارات المسجّلة'),'<span id="patientVisitCount">…</span>')+'</div>'+
@@ -523,7 +537,8 @@ function settingsView(){
  '<form id="settingsForm"><div class="field-grid"><label>'+t('Study title','اسم الدراسة')+'<input name="studyTitle" value="ELORA" maxlength="90" readonly required></label>'+
  '<label>'+t('Patient enrollment','تسجيل المرضى')+'<select name="enrollmentEnabled"><option value="false" '+(!current.settings.enrollmentEnabled?'selected':'')+'>'+t('Disabled','متوقف')+'</option><option value="true" '+(current.settings.enrollmentEnabled?'selected':'')+'>'+t('Enabled','مفعّل')+'</option></select></label></div>'+
  '<div class="actions"><button class="cta" type="submit">'+t('Save to Firestore','حفظ في Firestore')+'</button></div></form>'+
- '<p class="help">'+t('Turn on enrollment only after approving access controls, clinical governance and validation.','لا تفعّل تسجيل المرضى إلا بعد اعتماد الصلاحيات والحوكمة السريرية والتحقق من النظام.')+'</p>');
+ '<p class="help">'+t('Turn on enrollment only after approving access controls, clinical governance and validation.','لا تفعّل تسجيل المرضى إلا بعد اعتماد الصلاحيات والحوكمة السريرية والتحقق من النظام.')+'</p>'+
+ '<div class="actions"><span class="muted">'+t('Screening service: ','خدمة الفحص: ')+(current.screeningReady?t('Available','متاحة'):t('Unavailable','غير متاحة'))+' · '+t('Study settings: ','إعدادات الدراسة: ')+(current.settingsReady?t('Available','متاحة'):t('Unavailable','غير متاحة'))+'</span><button type="button" class="secondary" id="refreshEnrollment">'+t('Refresh','تحديث')+'</button></div>');
 }
 function qrView(){
  return panel(t('Website QR code','رمز QR للموقع'),
@@ -578,7 +593,7 @@ async function loadRecords(){
   current.patients=ps.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.id.localeCompare(b.id));
   if(isClinic()){
    try{
-    const directory=await getDocs(query(collection(db,directoryCollection()),where('clinicCode','==',clinicKey())));
+    const directory=await getDocsFromServer(query(collection(db,directoryCollection()),where('clinicCode','==',clinicKey())));
     current.patientNames=new Map(directory.docs.map(d=>[d.id,d.data()]));
     current.nameDirectoryReady=true;
    }catch(error){
@@ -586,12 +601,12 @@ async function loadRecords(){
     current.patientNames=new Map();current.nameDirectoryReady=false;
    }
   }else{current.patientNames=new Map();current.nameDirectoryReady=false;}
-  try{const settings=await getDoc(doc(db,'siteSettings','main'));current.settings=settings.exists()?settings.data():{studyTitle:'ELORA',enrollmentEnabled:false};current.settings.studyTitle='ELORA'}catch(e){current.settings={studyTitle:'ELORA',enrollmentEnabled:false}}
+  try{const settings=await getDocFromServer(doc(db,'siteSettings','main'));current.settings=settings.exists()?settings.data():{studyTitle:'ELORA',enrollmentEnabled:false};current.settings.studyTitle='ELORA';current.settingsReady=true}catch(e){current.settings={studyTitle:'ELORA',enrollmentEnabled:false};current.settingsReady=false}
   if(isAdmin()){
    const users=await getDocs(collection(db,'userProfiles'));current.users=users.docs.filter(d=>d.data().clinicCode!=='clinicdemo').map(d=>({id:d.id,...d.data()}));
   }
   try{
-   const outcomes=isAdmin()?await getDocs(collection(db,screeningCollection())):await getDocs(query(collection(db,screeningCollection()),where('clinicCode','==',clinicKey())));
+   const outcomes=isAdmin()?await getDocsFromServer(collection(db,screeningCollection())):await getDocsFromServer(query(collection(db,screeningCollection()),where('clinicCode','==',clinicKey())));
    current.screeningOutcomes=outcomes.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.screeningDate).localeCompare(String(a.screeningDate)));
    current.screeningReady=true;
   }catch(e){current.screeningOutcomes=[];current.screeningReady=false}
@@ -641,8 +656,8 @@ function getVisitValues(form,phase,patient=null){
 }
 
 async function enrollPatient(form){
- if(!isClinic()||current.settings.enrollmentEnabled!==true||!current.nameDirectoryReady||!current.screeningReady)
-  throw Error(t('ELORA enrollment is unavailable until the approved clinic-directory rules are active.','تسجيل ELORA غير متاح قبل تفعيل قواعد دليل العيادات.'));
+ if(enrollmentAvailability()!=='ready')
+  throw Error(enrollmentAvailabilityText(enrollmentAvailability()));
  const f=new FormData(form),firstName=String(f.get('firstName')||'').trim(),lastName=String(f.get('lastName')||'').trim();
  const namePattern=/^[\p{L}][\p{L}\p{M}'-]{1,59}$/u;
  if(!namePattern.test(firstName)||!namePattern.test(lastName))throw Error(t('Enter first and last names separately.','أدخل الاسم الأول واسم العائلة بشكل منفصل.'));
@@ -688,7 +703,7 @@ async function updateMedicalProfile(form,patient){
 
 async function saveVisit(form,patient){
  if(!eligiblePatientWrite(patient))throw Error('Visit writing not authorized');
- if(patient?.elora&&!current.screeningReady)throw Error('Publish the current ELORA database rules before recording visits');
+ if(patient?.elora&&!current.screeningReady)throw Error(t('Visit recording temporarily unavailable. Refresh and try again.','تسجيل الزيارات غير متاح مؤقتًا. حدّث الصفحة وحاول مجددًا.'));
  const phase=String(new FormData(form).get('phase')||''),phases=patientVisitPhases(patient);
  if(!phases.includes(phase))throw Error('Invalid phase for this patient CRF version');
  const existing=await getDocs(collection(db,patientCollection(),patient.id,'visits'));
@@ -764,6 +779,7 @@ async function showVisits(patient){
  }
 }
 function openEnrollForm(){
+ if(enrollmentAvailability()!=='ready')return status(enrollmentAvailabilityText(enrollmentAvailability()),'error');
  const lang=current.language;
  const html='<form id="enrollForm" class="patient-wizard elora-wizard">'+
  '<div class="wizard-progress"><div class="wizard-progress-head"><span>'+t('ELORA · Guided CRF','ELORA · تعبئة نموذج الدراسة')+'</span><strong id="wizardProgressText">1 / 3</strong></div>'+
@@ -876,7 +892,7 @@ function openMedicalProfileForm(patient){
 function openVisitForm(patient,phase){
  if(patient?.elora?.version===ELORA_VERSION){
   if(!eligiblePatientWrite(patient)||!ELORA_PHASES.includes(phase))return;
-  if(!current.screeningReady)return status(t('Publish the current ELORA database rules before recording visits.','يجب نشر قواعد قاعدة البيانات الحالية لدراسة ELORA قبل تسجيل الزيارات.'),'error');
+  if(!current.screeningReady)return status(t('Visit recording temporarily unavailable. Refresh and try again.','تسجيل الزيارات غير متاح مؤقتًا. حدّث الصفحة وحاول مجددًا.'),'error');
   if(current.visitDocs?.has(phase))return status(t('This visit is already recorded.','هذه الزيارة مسجلة مسبقًا.'),'error');
   if(phase==='followup2'&&['Withdrawal','Lost to follow-up','Others'].includes(current.visitDocs?.get('followup1')?.elora?.finalStatus))return status(t('Month 3 is not applicable after documented early exit.','الشهر الثالث غير منطبق بعد توثيق الخروج المبكر.'),'error');
   const previous=prevPhase(patient,phase);
@@ -1175,7 +1191,8 @@ async function handleClick(e){
  if(e.target.id==='refreshClinicProgress'){if(isAdmin())await safeAction(loadRecords);return}
  if(e.target.id==='downloadClinicXlsx'){if(isAdmin())downloadClinicTemplate();return}
  if(e.target.id==='importClinicWorkbook'){await safeAction(importClinicWorkbook);return}
- if(e.target.id==='newPatientBtn')openEnrollForm();
+ if(e.target.id==='refreshEnrollment'){await safeAction(loadRecords);return}
+ if(e.target.id==='newPatientBtn'){openEnrollForm();return}
  if(e.target.id==='newScreeningOutcome'){openScreeningOutcomeForm();return}
  if(e.target.id==='exportScreeningOutcomes'){exportScreeningOutcomes();return}
  if(e.target.id==='editMedicalProfile'){const p=current.patients.find(x=>x.id===current.patient);if(p)openMedicalProfileForm(p)}
@@ -1237,7 +1254,7 @@ $('view').addEventListener('submit',e=>{
 });
 $('theme').onclick=themeNext;
 $('language').onclick=()=>{current.language=current.language==='en'?'ar':'en';updateLanguage()};
-$('signout').onclick=()=>safeAction(async()=>{await signOut(auth);current.profile=null;current.user=null;current.patient=null;current.selectedClinic=null;current.patients=[];current.users=[];current.clinics=[];current.patientNames=new Map();current.screeningOutcomes=[];current.screeningReady=false;status('');render()});
+$('signout').onclick=()=>safeAction(async()=>{await signOut(auth);current.profile=null;current.user=null;current.patient=null;current.selectedClinic=null;current.patients=[];current.users=[];current.clinics=[];current.patientNames=new Map();current.screeningOutcomes=[];current.screeningReady=false;current.settingsReady=false;status('');render()});
 if(ADMIN_PAGE&&$('sendResetLink'))$('sendResetLink').onclick=requestAdminPasswordReset;
 $('loginForm').onsubmit=e=>{
  e.preventDefault();
@@ -1249,7 +1266,7 @@ $('loginForm').onsubmit=e=>{
 };
 $('brand').onclick=()=>{if(ADMIN_PAGE)window.location.assign('./index.html')};
 onAuthStateChanged(auth,async user=>{
- current.user=user;current.profile=null;current.patient=null;current.patients=[];current.clinics=[];current.users=[];current.patientNames=new Map();current.nameDirectoryReady=false;current.screeningOutcomes=[];current.screeningReady=false;current.ready=false;
+ current.user=user;current.profile=null;current.patient=null;current.patients=[];current.clinics=[];current.users=[];current.patientNames=new Map();current.nameDirectoryReady=false;current.screeningOutcomes=[];current.screeningReady=false;current.settingsReady=false;current.ready=false;
  if(!user){render();hideLoader();return}
  showLoader(t('Checking access permissions…','جارٍ التحقق من صلاحيات الدخول…'));
  try{

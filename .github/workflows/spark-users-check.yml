@@ -7,6 +7,7 @@ on:
       - 'elora-crf.js'
       - 'manifest.webmanifest'
       - 'tests/elora-crf.test.mjs'
+      - 'tests/firestore-integration.test.mjs'
       - 'study-analytics.js'
       - 'tests/study-analytics.test.mjs'
       - 'excel-lite.js'
@@ -55,7 +56,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Firebase CLI for local rules compilation
-        run: npm install --no-save --ignore-scripts firebase-tools@14.19.1
-      - name: Compile Firestore rules in a test emulator (no production deployment)
-        run: npx firebase emulators:exec --project demo-elora --only firestore "node -e 'console.log(\"Firestore rules loaded successfully\")'"
+      - name: Install Firebase CLI and emulator test dependencies
+        run: npm install --no-save --ignore-scripts firebase-tools@14.19.1 @firebase/rules-unit-testing@4.0.1 firebase@11.10.0
+      - name: Exercise enrollment, visits, screening, and access rules in an isolated emulator
+        run: npx firebase emulators:exec --project demo-elora --only firestore "node --test tests/firestore-integration.test.mjs"
