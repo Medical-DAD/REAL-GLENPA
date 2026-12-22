@@ -199,3 +199,93 @@ body[data-portal="clinic"] .wizard-step :is(input,textarea)::placeholder,body[da
 .admin-recovery .recovery-status{color:var(--text);margin:10px 0 0}
 .admin-recovery .recovery-status:empty{display:none}
 .admin-recovery .recovery-status.critical{color:var(--error)}
+
+/* ELORA eCRF: native, compact answer controls; separate question text from responses.
+   Keeping the real inputs preserves keyboard operation, required validation and saved CRF values. */
+:is(input[type="radio"],input[type="checkbox"]),
+.wizard-step :is(input[type="radio"],input[type="checkbox"]){
+ appearance:auto;inline-size:18px;block-size:18px;min-inline-size:18px;min-block-size:18px;max-inline-size:18px;
+ padding:0;margin:0;flex:0 0 18px;border-radius:0;accent-color:var(--primary);cursor:pointer;
+ background:transparent;box-shadow:none;vertical-align:middle;
+}
+[data-theme="dark"] :is(input[type="radio"],input[type="checkbox"]){color-scheme:dark}
+:is(input[type="radio"],input[type="checkbox"]):focus-visible{outline:2px solid var(--primary2);outline-offset:3px}
+.elora-wizard,.elora-section,#screeningOutcomeForm,#visitForm{min-width:0}
+.elora-section{
+ margin:24px 0;padding:clamp(16px,2.25vw,26px);border:1px solid var(--line);border-radius:18px;
+ background:var(--bg);
+}
+.elora-section>h3{font-size:clamp(17px,1.6vw,21px);font-weight:800;margin:0 0 7px;line-height:1.4;letter-spacing:-.01em}
+.elora-section>h3:not(:first-child){margin:24px 0 12px;padding-top:18px;border-top:1px solid var(--line)}
+.elora-section>.help{margin:6px 0 18px;max-width:76ch;line-height:1.65;font-size:13px}
+.elora-section>h4{
+ margin:22px 0 6px;padding:9px 12px;border-radius:9px;background:var(--pale);
+ color:var(--text);font-size:14px;font-weight:800;line-height:1.45;
+}
+.elora-question{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px 24px;
+ padding:11px 5px;min-height:62px;border-bottom:1px solid var(--line);
+}
+.elora-question:has(+h4),.elora-question:last-child{border-bottom:0}
+.elora-question-text{font-weight:550;line-height:1.5;font-size:14px;min-width:0;overflow-wrap:anywhere}
+.elora-answers{display:grid;grid-template-columns:repeat(2,minmax(92px,1fr));gap:8px;justify-self:end}
+.elora-answers-three{grid-template-columns:repeat(3,minmax(84px,1fr))}
+.elora-answers .elora-choice{
+ display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;min-width:0;
+ margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;
+ background:var(--card);color:var(--text);font-size:13px;font-weight:700;line-height:1.25;
+ cursor:pointer;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease;
+}
+.elora-answers .elora-choice>span{display:block;margin:0;overflow-wrap:anywhere;text-align:center}
+.elora-answers .elora-choice:hover{border-color:var(--primary);background:var(--pale)}
+.elora-answers .elora-choice:has(input:checked){
+ border-color:var(--primary);background:var(--pale);box-shadow:inset 0 0 0 1px var(--primary);
+}
+.elora-answers .elora-choice:focus-within{outline:2px solid var(--primary2);outline-offset:3px}
+.elora-answers .elora-choice input:focus-visible{outline:none}
+.elora-wizard .wizard-step .field-grid,.elora-section .field-grid{
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin:16px 0;
+}
+.elora-wizard .field-grid>label,.elora-section .field-grid>label{
+ min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:7px;margin:0;
+ font-size:13px;line-height:1.45;font-weight:700;
+}
+.elora-wizard .field-grid>label>:is(input,select,textarea),
+.elora-section .field-grid>label>:is(input,select,textarea){min-width:0;max-width:100%;width:100%}
+.elora-section .field-grid .span2{grid-column:1/-1}
+.elora-section :is(input:not([type="radio"]):not([type="checkbox"]),select,textarea),
+.elora-wizard .wizard-step :is(input:not([type="radio"]):not([type="checkbox"]),select,textarea){
+ background:var(--card);color:var(--text);border:1px solid var(--line);font-size:14px;padding:11px 13px;border-radius:10px;min-height:45px;
+}
+[data-theme="dark"] body[data-portal="clinic"] .elora-wizard .wizard-step :is(input:not([type="radio"]):not([type="checkbox"]):not([type="file"]),select,textarea),
+[data-theme="dark"] .elora-section :is(input:not([type="radio"]):not([type="checkbox"]),select,textarea){
+ background:var(--card);color:var(--text);caret-color:var(--text);color-scheme:dark;
+}
+.elora-section :is(input,textarea)::placeholder,.elora-wizard .wizard-step :is(input,textarea)::placeholder{color:var(--sub);opacity:1}
+.elora-section .diagnosis-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:8px}
+.elora-section .diagnosis-option{min-height:43px;padding:10px 12px;background:var(--card);font-size:13px;line-height:1.35}
+.elora-section .diagnosis-option:has(input:checked){background:var(--pale);border-color:var(--primary)}
+.elora-section .diagnosis-option:focus-within{outline:2px solid var(--primary2);outline-offset:2px}
+.elora-section .field-label{margin:3px 0 9px}
+.elora-step-list{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.elora-step-list li{display:flex;align-items:center;gap:9px;background:var(--bg);color:var(--sub);border:1px solid var(--line);border-radius:12px;padding:11px 13px;min-width:0;font-size:12px;font-weight:700;line-height:1.35}
+.elora-step-index{display:grid;place-items:center;border-radius:8px;background:var(--card);color:var(--sub);border:1px solid var(--line);inline-size:28px;block-size:28px;flex:0 0 28px}
+.elora-step-list li[aria-current="step"]{border-color:var(--primary);background:var(--pale);color:var(--text)}
+.elora-step-list li[aria-current="step"] .elora-step-index{background:var(--primary);color:var(--card);border-color:var(--primary)}
+.elora-step-list li.is-complete{color:var(--text)}
+.elora-step-list li.is-complete .elora-step-index{color:var(--primary);background:var(--pale);border-color:var(--primary)}
+.elora-wizard .wizard-kicker{color:var(--primary)}
+.elora-wizard .wizard-progress-head{margin-bottom:8px}
+.elora-wizard .wizard-track{background:var(--line)}
+.elora-wizard .wizard-actions{padding-top:16px;border-top:1px solid var(--line);margin-top:20px}
+@media(max-width:700px){
+ .elora-section{padding:15px;margin:18px 0}
+ .elora-question{grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 0;min-height:0}
+ .elora-answers,.elora-answers-three{justify-self:stretch;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .elora-answers-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .elora-answers .elora-choice{padding:8px 6px;min-height:44px}
+ .elora-step-list{gap:5px}
+ .elora-step-list li{padding:8px 6px;flex-direction:column;text-align:center;font-size:11px;gap:5px}
+ .elora-wizard .wizard-step .field-grid,.elora-section .field-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+}
+@media(prefers-reduced-motion:reduce){.elora-answers .elora-choice{transition:none}}

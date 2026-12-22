@@ -4,8 +4,8 @@ import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmail
 import{getFirestore,doc,getDoc,getDocs,getDocFromServer,getDocsFromServer,collection,query,where,setDoc,updateDoc,writeBatch,serverTimestamp}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 import{firebaseConfig}from'./firebase-config.js';
 import{downloadClinicTemplate,readClinicTemplate}from'./excel-lite.js?v=20261014-excel-fix-v4';
-import{STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv}from'./study-analytics.js?v=elora-alignment-v4';
-import{ELORA_VERSION,ELORA_PHASES,ELORA_SCREENING,ELORA_LABS,screeningHtml,screeningOutcomeHtml,treatmentProfileHtml,labsHtml,followupHtml,readScreeningOutcome,readPatientCrf,readVisitCrf,eloraPatientDetails,eloraDetails}from'./elora-crf.js?v=elora-alignment-v4';
+import{STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv}from'./study-analytics.js?v=elora-alignment-v5';
+import{ELORA_VERSION,ELORA_PHASES,ELORA_SCREENING,ELORA_LABS,screeningHtml,screeningOutcomeHtml,treatmentProfileHtml,labsHtml,followupHtml,readScreeningOutcome,readPatientCrf,readVisitCrf,eloraPatientDetails,eloraDetails}from'./elora-crf.js?v=elora-alignment-v5';
 
 const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
 const ADMIN_EMAIL='medicaldepartmentdad@gmail.com';
@@ -783,7 +783,9 @@ function openEnrollForm(){
  const lang=current.language;
  const html='<form id="enrollForm" class="patient-wizard elora-wizard">'+
  '<div class="wizard-progress"><div class="wizard-progress-head"><span>'+t('ELORA · Guided CRF','ELORA · تعبئة نموذج الدراسة')+'</span><strong id="wizardProgressText">1 / 3</strong></div>'+
- '<div class="wizard-track"><span id="wizardProgressFill" style="width:33.33%"></span></div></div>'+
+ '<div class="wizard-track"><span id="wizardProgressFill" style="width:33.33%"></span></div>'+
+ '<ol class="elora-step-list" aria-label="'+t('Enrollment steps','خطوات التسجيل')+'">'+
+ [t('Participant & eligibility','المشارك والأهلية'),t('Treatment profile','بيانات العلاج'),t('Baseline','الزيارة الأساسية')].map((title,i)=>'<li data-elora-progress="'+i+'"'+(i===0?' aria-current="step"':'')+'><span class="elora-step-index">'+(i+1)+'</span><span>'+title+'</span></li>').join('')+'</ol></div>'+
  '<section class="wizard-step" data-wizard-step="0">'+
  '<div class="wizard-kicker">'+t('STEP 01 · PARTICIPANT & ELIGIBILITY','الخطوة 01 · المريض والأهلية')+'</div>'+
  '<h2>'+t('Participant registration & screening','تسجيل المشارك وفحص الأهلية')+'</h2>'+
@@ -830,6 +832,11 @@ function setWizardStep(form,index){
  const text=form.querySelector('#wizardProgressText'),fill=form.querySelector('#wizardProgressFill');
  if(text)text.textContent=(step+1)+' / 3';
  if(fill)fill.style.width=((step+1)/3*100)+'%';
+ form.querySelectorAll('[data-elora-progress]').forEach(item=>{
+  const i=Number(item.dataset.eloraProgress);
+  if(i===step)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');
+  item.classList.toggle('is-complete',i<step);
+ });
  form.querySelector('[data-wizard-step="'+step+'"] input:not([type="hidden"]), [data-wizard-step="'+step+'"] textarea')?.focus();
 }
 function nextWizardStep(form){

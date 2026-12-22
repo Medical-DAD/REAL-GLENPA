@@ -51,15 +51,15 @@ test('coded CSV includes ELORA screening and safety but excludes patient names',
   assert.ok(csv.includes(k),k);
  }
  assert.ok(!csv.includes('firstName')&&!csv.includes('lastName'));
- assert.ok(html.includes('portal.js?v=elora-crf-20261222-v4'));
+ assert.ok(html.includes('portal.js?v=elora-crf-20261222-v5'));
 });
 
 test('ELORA branding and recovery controls are correctly scoped to the administrator page',()=>{
  const admin=fs.readFileSync('admin.html','utf8');
  for(const page of [html,admin]){
   assert.ok(!page.includes('GLENPA <em>REAL</em>'));
-  assert.ok(page.includes('portal.js?v=elora-crf-20261222-v4'));
-  assert.ok(page.includes('portal.css?v=elora-crf-20261222-v4'));
+  assert.ok(page.includes('portal.js?v=elora-crf-20261222-v5'));
+  assert.ok(page.includes('portal.css?v=elora-crf-20261222-v5'));
  }
  assert.ok(admin.includes('id="forgotPasswordLabel"'));
  assert.ok(admin.includes('id="sendResetLink" type="button"'));

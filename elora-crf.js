@@ -63,10 +63,12 @@ const checklist=(name,entries,lang)=>'<div class="span2 elora-field-group"><span
  label(name==='adrs'?'Adverse drug reactions':name==='missedReasons'?'Reason for missed doses':'Relevant medical history',name==='adrs'?'التفاعلات الدوائية الضارة':name==='missedReasons'?'سبب فوات الجرعات':'التاريخ المرضي المهم',lang)+'</span><div class="diagnosis-grid">'+
  entries.map(([v,ar])=>'<label class="diagnosis-option"><input type="checkbox" name="'+name+'" value="'+x(v)+'"><span>'+label(v,ar,lang)+'</span></label>').join('')+'</div></div>';
 function yesNo(key,title,lang,allowUnknown=false){
- return '<div class="elora-question"><span>'+title+'</span><div class="elora-answers">'+
- '<label><input type="radio" name="sc_'+key+'" value="yes" required> '+label('Yes','نعم',lang)+'</label>'+
- '<label><input type="radio" name="sc_'+key+'" value="no"> '+label('No','لا',lang)+'</label>'+
- (allowUnknown?'<label><input type="radio" name="sc_'+key+'" value="unknown"> '+label('Not assessed','لم يقيّم',lang)+'</label>':'')+'</div></div>';
+ const questionId='elora-question-'+key;
+ const answer=(value,text,required=false)=>'<label class="elora-choice"><input type="radio" name="sc_'+key+'" value="'+value+'" '+(required?'required':'')+'><span>'+text+'</span></label>';
+ return '<div class="elora-question" role="group" aria-labelledby="'+questionId+'"><span class="elora-question-text" id="'+questionId+'">'+title+'</span><div class="elora-answers'+(allowUnknown?' elora-answers-three':'')+'">'+
+ answer('yes',label('Yes','نعم',lang),true)+
+ answer('no',label('No','لا',lang))+
+ (allowUnknown?answer('unknown',label('Not assessed','لم يقيّم',lang)):'')+'</div></div>';
 }
 export function screeningHtml(lang='en'){
  return '<div class="elora-section"><h3>'+label('1 | Screening and baseline','1 | الفحص والزيارة الأساسية',lang)+'</h3>'+

@@ -8,6 +8,7 @@ on:
       - 'manifest.webmanifest'
       - 'tests/elora-crf.test.mjs'
       - 'tests/firestore-integration.test.mjs'
+      - 'tests/crf-layout.test.mjs'
       - 'study-analytics.js'
       - 'tests/study-analytics.test.mjs'
       - 'excel-lite.js'
@@ -60,3 +61,27 @@ jobs:
         run: npm install --no-save --ignore-scripts firebase-tools@14.19.1 @firebase/rules-unit-testing@4.0.1 firebase@11.10.0
       - name: Exercise enrollment, visits, screening, and access rules in an isolated emulator
         run: npx firebase emulators:exec --project demo-elora --only firestore "node --test tests/firestore-integration.test.mjs"
+
+  validate-crf-layout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser test dependencies
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Check desktop and mobile CRF layout in English and Arabic
+        run: |
+          mkdir -p /tmp/elora-layout
+          CRF_SCREENSHOT_DIR=/tmp/elora-layout node --test tests/crf-layout.test.mjs
+      - name: Save synthetic CRF screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: elora-crf-layout
+          path: /tmp/elora-layout/*.png
+          if-no-files-found: ignore
+          retention-days: 7
