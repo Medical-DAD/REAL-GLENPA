@@ -5,7 +5,7 @@ import{getFirestore,doc,getDoc,getDocs,collection,query,where,setDoc,updateDoc,w
 import{firebaseConfig}from'./firebase-config.js';
 import{downloadClinicTemplate,readClinicTemplate}from'./excel-lite.js?v=20261014-excel-fix-v4';
 import{STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv}from'./study-analytics.js?v=elora-v1';
-import{ELORA_VERSION,ELORA_PHASES,ELORA_SCREENING,screeningHtml,treatmentProfileHtml,labsHtml,followupHtml,readPatientCrf,readVisitCrf,eloraPatientDetails,eloraDetails}from'./elora-crf.js?v=elora-v1';
+import{ELORA_VERSION,ELORA_PHASES,ELORA_SCREENING,ELORA_LABS,screeningHtml,treatmentProfileHtml,labsHtml,followupHtml,readPatientCrf,readVisitCrf,eloraPatientDetails,eloraDetails}from'./elora-crf.js?v=elora-v1';
 
 const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
 const ADMIN_EMAIL='medicaldepartmentdad@gmail.com';
@@ -436,7 +436,7 @@ function usersView(){
 function settingsView(){
  if(!isAdmin())return '';
  return panel(t('Study configuration','إعدادات الدراسة'),
- '<form id="settingsForm"><div class="field-grid"><label>'+t('Study title','اسم الدراسة')+'<input name="studyTitle" value="'+esc(current.settings.studyTitle||'ELORA')+'" maxlength="90" required></label>'+
+ '<form id="settingsForm"><div class="field-grid"><label>'+t('Study title','اسم الدراسة')+'<input name="studyTitle" value="ELORA" maxlength="90" readonly required></label>'+
  '<label>'+t('Patient enrollment','تسجيل المرضى')+'<select name="enrollmentEnabled"><option value="false" '+(!current.settings.enrollmentEnabled?'selected':'')+'>'+t('Disabled','متوقف')+'</option><option value="true" '+(current.settings.enrollmentEnabled?'selected':'')+'>'+t('Enabled','مفعّل')+'</option></select></label></div>'+
  '<div class="actions"><button class="cta" type="submit">'+t('Save to Firestore','حفظ في Firestore')+'</button></div></form>'+
  '<p class="help">'+t('Turn on enrollment only after approving access controls, clinical governance and validation.','لا تفعّل تسجيل المرضى إلا بعد اعتماد الصلاحيات والحوكمة السريرية والتحقق من النظام.')+'</p>');
@@ -502,7 +502,7 @@ async function loadRecords(){
     current.patientNames=new Map();current.nameDirectoryReady=false;
    }
   }else{current.patientNames=new Map();current.nameDirectoryReady=false;}
-  try{const settings=await getDoc(doc(db,'siteSettings','main'));current.settings=settings.exists()?settings.data():{studyTitle:'ELORA',enrollmentEnabled:false}}catch(e){current.settings={studyTitle:'ELORA',enrollmentEnabled:false}}
+  try{const settings=await getDoc(doc(db,'siteSettings','main'));current.settings=settings.exists()?settings.data():{studyTitle:'ELORA',enrollmentEnabled:false};current.settings.studyTitle='ELORA'}catch(e){current.settings={studyTitle:'ELORA',enrollmentEnabled:false}}
   if(isAdmin()){
    const users=await getDocs(collection(db,'userProfiles'));current.users=users.docs.filter(d=>d.data().clinicCode!=='clinicdemo').map(d=>({id:d.id,...d.data()}));
   }
@@ -950,28 +950,58 @@ async function importClinicWorkbook(){
 }
 async function updateSettings(form){
  if(!isAdmin())throw Error('Not authorized');
- const f=new FormData(form);const data={studyTitle:String(f.get('studyTitle')||'').slice(0,90),enrollmentEnabled:f.get('enrollmentEnabled')==='true',updatedBy:current.user.uid,updatedAt:serverTimestamp()};
+ const f=new FormData(form);const data={studyTitle:'ELORA',enrollmentEnabled:f.get('enrollmentEnabled')==='true',updatedBy:current.user.uid,updatedAt:serverTimestamp()};
  await setDoc(doc(db,'siteSettings','main'),data,{merge:true});
  await loadRecords();status(t('Study settings saved.','تم حفظ إعدادات الدراسة.'));
 }
 async function exportCodedCSV(){
- const cols=['clinicCode','patientCode','age','sex','diabetesYears','medicalHistory','comorbidities','otherComorbidities','baselineMedications',
-   'visit','visitDate','hba1c','fpg','egfr','weight','dose','adverseEvent','medicationChanges','newDiagnoses','clinicalNotes'];
+ const screeningKeys=ELORA_SCREENING.map(s=>'screening_'+s[0]);
+ const labs=ELORA_LABS.map(s=>'lab_'+s[0]);
+ const cols=['crfVersion','clinicCode','patientCode','age','sex','diabetesYears','diabetesDurationUnknown',
+  'consentDate','eligible',...screeningKeys,'relevantHistory','previousDiabetesTherapy',
+  'treatmentMode','treatmentStartDate','prescribedStrength','concurrentTherapy',
+  'legacyMedicalHistory','legacyComorbidities','legacyMedications','visit','visitDate',
+  ...labs,'cPeptideCondition','baselineSamplingRelation','visitStatus',
+  'prescribedDoses','missedDoses','compliance','complianceCategory','missedReasons','missedReasonOther',
+  'treatmentStatus','treatmentChangesStatus','treatmentChanges','treatmentChangeReason',
+  'adrs','otherAdr','visitConcurrentTherapy','visitRelevantHistory','satisfaction',
+  'finalStatus','lastContactDate','earlyExitReason','investigatorSignature','investigatorSignatureDate',
+  'safetyPhysicianSignature','safetySignatureDate'];
  const rows=[cols];
  for(const p of current.patients){
   const visits=await getDocs(collection(db,patientCollection(),p.id,'visits'));
-  const shared=[p.clinicCode,p.patientCode,p.age,p.sex,p.diabetesYears,p.history,
-   Array.isArray(p.diagnoses)?p.diagnoses.join('; '):'',p.otherDiagnoses,medicationLines(p).replace(/\r?\n/g,'; ')];
-  if(visits.empty){rows.push([...shared,...Array(cols.length-shared.length).fill('')]);continue}
-  for(const visit of visits.docs){
-   const d=visit.data();
-   rows.push([...shared,visit.id,d.date,d.hba1c,d.fpg,d.egfr,d.weight,d.dose,
-    d.adverseEvent,d.medicationChanges,d.diagnosis,d.notes]);
+  const e=p.elora||{};
+  const base={
+   crfVersion:e.version||'Legacy CRF',clinicCode:p.clinicCode,patientCode:p.patientCode,
+   age:p.age,sex:p.sex,diabetesYears:p.diabetesYears,diabetesDurationUnknown:e.diabetesDurationUnknown,
+   consentDate:e.consentDate,eligible:e.eligible,
+   relevantHistory:(e.relevantHistory||[]).join('; '),previousDiabetesTherapy:e.previousDiabetesTherapy,
+   treatmentMode:e.treatmentMode,treatmentStartDate:e.treatmentStartDate,
+   prescribedStrength:e.prescribedStrength,concurrentTherapy:e.concurrentTherapy,
+   legacyMedicalHistory:p.history,legacyComorbidities:(p.diagnoses||[]).join('; '),
+   legacyMedications:medicationLines(p).replace(/\r?\n/g,'; ')
+  };
+  for(const item of ELORA_SCREENING)base['screening_'+item[0]]=e.screening?.[item[0]]??'';
+  const docs=visits.empty?[null]:visits.docs;
+  for(const doc of docs){
+   const v=doc?.data?.()||{},d=v.elora||{},obj={...base,visit:doc?.id||'',visitDate:v.date};
+   for(const lab of ELORA_LABS)obj['lab_'+lab[0]]=d.labs?.[lab[0]]??'';
+   for(const col of cols){
+    if(col in obj)continue;
+    if(col==='cPeptideCondition')obj[col]=d.labs?.cPeptideCondition;
+    else if(col==='baselineSamplingRelation')obj[col]=d.baselineSamplingRelation;
+    else if(col==='visitConcurrentTherapy')obj[col]=d.concurrentTherapy;
+    else if(col==='visitRelevantHistory')obj[col]=d.relevantHistory;
+    else obj[col]=d[col];
+   }
+   rows.push(cols.map(col=>{
+    const val=obj[col];return Array.isArray(val)?val.join('; '):val??'';
+   }));
   }
  }
  const csv=rows.map(row=>row.map(escapeCsv).join(',')).join('\r\n');
  const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
- const link=document.createElement('a');link.href=url;link.download='ELORA-Complete-Patient-History.csv';link.click();
+ const link=document.createElement('a');link.href=url;link.download='ELORA-Complete-CRF-Coded-History.csv';link.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function downloadQR(){
