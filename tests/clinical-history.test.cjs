@@ -4,7 +4,7 @@ const app=fs.readFileSync('portal.js','utf8'),rules=fs.readFileSync('firestore.r
 const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)+start.length));
 test('guided ELORA enrollment collects screening, treatment and new laboratory fields',()=>{
  const body=part('function openEnrollForm(){','function wizardStep(form){');
- for(const key of ['firstName','lastName','age','sex','diabetesYears','date','screeningHtml(lang)','treatmentProfileHtml(lang)','labsHtml(\\'baseline\\',lang)']){
+ for(const key of ['firstName','lastName','age','sex','diabetesYears','date','screeningHtml(lang)','treatmentProfileHtml(lang)',"labsHtml('baseline',lang)"]){
   assert.ok(body.includes(key),key);
  }
  assert.ok(body.includes('data-wizard-step="0"')&&body.includes('data-wizard-step="2"'));
@@ -12,7 +12,7 @@ test('guided ELORA enrollment collects screening, treatment and new laboratory f
 test('new patient with initials and Baseline is stored atomically',()=>{
  const body=part('async function enrollPatient(form){','async function updateMedicalProfile(');
  for(const k of ['const elora=readPatientCrf','const baseline=getVisitValues','batch.set(doc(db,patientCollection(),patientId),payload)',
-  'batch.set(doc(db,directoryCollection(),patientId)','batch.set(doc(db,patientCollection(),patientId,\\'visits\\',\\'baseline\\'),baseline)','await batch.commit()']){
+  'batch.set(doc(db,directoryCollection(),patientId)',"batch.set(doc(db,patientCollection(),patientId,'visits','baseline'),baseline)",'await batch.commit()']){
   assert.ok(body.includes(k),k);
  }
  assert.ok(!body.includes("await setDoc("));
