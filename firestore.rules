@@ -209,7 +209,7 @@ service cloud.firestore {
     match /patientDirectory/{patientId} {
       allow get, list: if clinic() && resource.data.clinicCode == myClinic();
       allow create: if clinic()
-        && request.resource.data.keys().hasOnly(['clinicCode','firstName','lastName','createdBy','createdAt'])
+        && request.resource.data.keys().hasOnly(['clinicCode','firstName','lastName','participantInitials','createdBy','createdAt'])
         && request.resource.data.keys().hasAll(['clinicCode','firstName','lastName','createdBy','createdAt'])
         && request.resource.data.clinicCode == myClinic()
         && request.resource.data.firstName is string
@@ -218,6 +218,10 @@ service cloud.firestore {
         && request.resource.data.firstName.size() <= 60
         && request.resource.data.lastName.size() >= 2
         && request.resource.data.lastName.size() <= 60
+        && (!request.resource.data.keys().hasAny(['participantInitials']) ||
+     (request.resource.data.participantInitials is string &&
+      request.resource.data.participantInitials.size() > 0 &&
+      request.resource.data.participantInitials.size() <= 12))
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && existsAfter(patientPath(patientId))
@@ -244,19 +248,20 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/patients/$(patientId)/visits/baseline)
         && existsAfter(/databases/$(database)/documents/patientDirectory/$(patientId))
         && getAfter(/databases/$(database)/documents/patients/$(patientId)/visits/baseline).data.phase == 'baseline'
-        && request.resource.data.keys().hasOnly(['clinicCode','patientCode','age','sex','diabetesYears','history','diagnoses','otherDiagnoses','medications','createdBy','createdAt'])
-        && request.resource.data.keys().hasAll(['clinicCode','patientCode','age','sex','diabetesYears','history','diagnoses','otherDiagnoses','medications','createdBy','createdAt'])
+        && request.resource.data.keys().hasOnly(['clinicCode','patientCode','age','sex','diabetesYears','history','diagnoses','otherDiagnoses','medications','elora','createdBy','createdAt'])
+        && request.resource.data.keys().hasAll(['clinicCode','patientCode','age','sex','diabetesYears','history','diagnoses','otherDiagnoses','medications','elora','createdBy','createdAt'])
         && validMedicalProfile(request.resource.data)
         && request.resource.data.clinicCode == myClinic()
         && request.resource.data.patientCode.matches('^[A-Z0-9_-]{3,24}$')
         && patientId == request.resource.data.clinicCode + '_' + request.resource.data.patientCode
         && request.resource.data.age is int
         && request.resource.data.age >= 18
-        && request.resource.data.age <= 110
+        && request.resource.data.age <= 75
         && request.resource.data.sex in ['Male','Female']
-        && request.resource.data.diabetesYears is number
-        && request.resource.data.diabetesYears >= 0
-        && request.resource.data.diabetesYears <= 100
+        && validEloraPatient(request.resource.data)
+        && (request.resource.data.elora.diabetesDurationUnknown == true && request.resource.data.diabetesYears == null ||
+          request.resource.data.elora.diabetesDurationUnknown == false && request.resource.data.diabetesYears is number &&
+          request.resource.data.diabetesYears >= 0 && request.resource.data.diabetesYears <= 75)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time;
       // Clinic staff may update medical background without changing the
@@ -307,7 +312,7 @@ service cloud.firestore {
     match /demoPatientDirectory/{patientId} {
       allow get, list: if demoClinic() && resource.data.clinicCode == myClinic();
       allow create: if demoClinic()
-        && request.resource.data.keys().hasOnly(['clinicCode','firstName','lastName','createdBy','createdAt'])
+        && request.resource.data.keys().hasOnly(['clinicCode','firstName','lastName','participantInitials','createdBy','createdAt'])
         && request.resource.data.keys().hasAll(['clinicCode','firstName','lastName','createdBy','createdAt'])
         && request.resource.data.clinicCode == myClinic()
         && request.resource.data.firstName is string
@@ -316,6 +321,10 @@ service cloud.firestore {
         && request.resource.data.firstName.size() <= 60
         && request.resource.data.lastName.size() >= 2
         && request.resource.data.lastName.size() <= 60
+        && (!request.resource.data.keys().hasAny(['participantInitials']) ||
+     (request.resource.data.participantInitials is string &&
+      request.resource.data.participantInitials.size() > 0 &&
+      request.resource.data.participantInitials.size() <= 12))
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && existsAfter(demoPatientPath(patientId))
@@ -342,19 +351,20 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/demoPatients/$(patientId)/visits/baseline)
         && existsAfter(/databases/$(database)/documents/demoPatientDirectory/$(patientId))
         && getAfter(/databases/$(database)/documents/demoPatients/$(patientId)/visits/baseline).data.phase == 'baseline'
-        && request.resource.data.keys().hasOnly(['clinicCode','patientCode','age','sex','diabetesYears','history','diagnoses','otherDiagnoses','medications','createdBy','createdAt'])
-        && request.resource.data.keys().hasAll(['clinicCode','patientCode','age','sex','diabetesYears','history','diagnoses','otherDiagnoses','medications','createdBy','createdAt'])
+        && request.resource.data.keys().hasOnly(['clinicCode','patientCode','age','sex','diabetesYears','history','diagnoses','otherDiagnoses','medications','elora','createdBy','createdAt'])
+        && request.resource.data.keys().hasAll(['clinicCode','patientCode','age','sex','diabetesYears','history','diagnoses','otherDiagnoses','medications','elora','createdBy','createdAt'])
         && validMedicalProfile(request.resource.data)
         && request.resource.data.clinicCode == myClinic()
         && request.resource.data.patientCode.matches('^[A-Z0-9_-]{3,24}$')
         && patientId == request.resource.data.clinicCode + '_' + request.resource.data.patientCode
         && request.resource.data.age is int
         && request.resource.data.age >= 18
-        && request.resource.data.age <= 110
+        && request.resource.data.age <= 75
         && request.resource.data.sex in ['Male','Female']
-        && request.resource.data.diabetesYears is number
-        && request.resource.data.diabetesYears >= 0
-        && request.resource.data.diabetesYears <= 100
+        && validEloraPatient(request.resource.data)
+        && (request.resource.data.elora.diabetesDurationUnknown == true && request.resource.data.diabetesYears == null ||
+          request.resource.data.elora.diabetesDurationUnknown == false && request.resource.data.diabetesYears is number &&
+          request.resource.data.diabetesYears >= 0 && request.resource.data.diabetesYears <= 75)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time;
       // Clinic staff may update medical background without changing the
