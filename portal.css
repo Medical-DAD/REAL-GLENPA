@@ -241,8 +241,8 @@ body[data-portal="clinic"] .wizard-step :is(input,textarea)::placeholder,body[da
 .elora-answers .elora-choice:has(input:checked){
  border-color:var(--primary);background:var(--pale);box-shadow:inset 0 0 0 1px var(--primary);
 }
-.elora-answers .elora-choice:focus-within{outline:2px solid var(--primary2);outline-offset:3px}
-.elora-answers .elora-choice input:focus-visible{outline:none}
+.elora-answers .elora-choice:has(input:focus-visible){outline:2px solid var(--primary2);outline-offset:3px}
+.elora-answers .elora-choice input:focus,.elora-wizard .wizard-step .elora-choice input:focus{outline:none;box-shadow:none}
 .elora-wizard .wizard-step .field-grid,.elora-section .field-grid{
  grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin:16px 0;
 }
@@ -288,4 +288,4 @@ body[data-portal="clinic"] .wizard-step :is(input,textarea)::placeholder,body[da
  .elora-step-list li{padding:8px 6px;flex-direction:column;text-align:center;font-size:11px;gap:5px}
  .elora-wizard .wizard-step .field-grid,.elora-section .field-grid{grid-template-columns:minmax(0,1fr);gap:12px}
 }
-@media(prefers-reduced-motion:reduce){.elora-answers .elora-choice{transition:none}}
+@media(prefers-reduced-motion:reduce){.elora-wizard .wizard-step{animation:none}.elora-answers .elora-choice,.elora-wizard .wizard-track *{transition:none}}

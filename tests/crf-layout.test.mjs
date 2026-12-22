@@ -37,18 +37,19 @@ async function assertQuestionLayout(page,desktop,three){
  for(const q of await questions.all()){
   const label=q.locator('.elora-question-text'),choices=q.locator('.elora-choice');
   assert.equal(await choices.count(),three?3:2);
-  const qr=await size(q),lr=await size(label);
-  const answers=[];
-  for(const c of await choices.all()){
-   const cr=await size(c);const ir=await size(c.locator('input'));
+  const {qr,lr,answers,radios}=await q.evaluate(el=>{
+   const rect=e=>{const {x,y,width,height}=e.getBoundingClientRect();return {x,y,width,height}};
+   return {qr:rect(el),lr:rect(el.querySelector('.elora-question-text')),answers:[...el.querySelectorAll('.elora-choice')].map(rect),radios:[...el.querySelectorAll('input')].map(rect)};
+  });
+  for(let i=0;i<answers.length;i++){
+   const cr=answers[i],ir=radios[i];
    assert.ok(ir.width>=16&&ir.width<=20&&ir.height>=16&&ir.height<=20,'Native radio must stay compact');
    assert.ok(cr.height>=40&&cr.height<=75,'Choice must be a comfortable compact target');
    assert.ok(cr.x>=qr.x-1&&cr.x+cr.width<=qr.x+qr.width+1,'Answer must remain inside its row');
-   answers.push(cr);
   }
   if(desktop){
    assert.ok(qr.height<=100,'Desktop row should not exceed 100px');
-   assert.ok(Math.abs(answers[0].y-answers[1].y)<1,'Yes and No align horizontally');
+   assert.ok(Math.abs(answers[0].y-answers[1].y)<1,'Yes and No align horizontally: '+JSON.stringify(answers));
    assert.ok(answers.every(a=>a.x>=lr.x+lr.width-1||a.x+a.width<=lr.x+1),'Answers separate from question text');
   }else{
    assert.ok(answers[0].y>=lr.y+lr.height-1,'On mobile, answers appear beneath question');
