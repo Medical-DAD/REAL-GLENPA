@@ -551,38 +551,40 @@ function getVisitValues(form,phase,patient=null){
 }
 
 async function enrollPatient(form){
- if(!isClinic()||current.settings.enrollmentEnabled!==true||!current.nameDirectoryReady)throw Error(t('Enrollment is disabled until the clinic name-directory rules are published.','تسجيل المريض غير متاح قبل نشر قواعد دليل أسماء المرضى في Firebase.'));
- const f=new FormData(form);
- const firstName=String(f.get('firstName')||'').trim();
- const lastName=String(f.get('lastName')||'').trim();
+ if(!isClinic()||current.settings.enrollmentEnabled!==true||!current.nameDirectoryReady)
+  throw Error(t('ELORA enrollment is unavailable until the approved clinic-directory rules are active.','تسجيل ELORA غير متاح قبل تفعيل قواعد دليل العيادات.'));
+ const f=new FormData(form),firstName=String(f.get('firstName')||'').trim(),lastName=String(f.get('lastName')||'').trim();
  const namePattern=/^[\p{L}][\p{L}\p{M}'-]{1,59}$/u;
- if(!namePattern.test(firstName)||!namePattern.test(lastName))throw Error(t('Enter the first and last name as two separate words (2–60 characters each).','أدخل الاسم الأول واسم العائلة، كل واحد كلمة مستقلة من حرفين إلى 60 حرفًا.'));
- // Patient study identifiers are opaque and never need to be memorized by clinicians.
- const random=new Uint8Array(10);crypto.getRandomValues(random); // P- + 20 hex chars = 22, within the Firestore limit
- const id='P-'+Array.from(random,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
- const age=Number(f.get('age')),diabetesYears=Number(f.get('diabetesYears'));
- if(!Number.isInteger(age)||age<18||age>110||!Number.isFinite(diabetesYears)||diabetesYears<0||diabetesYears>100)throw Error(t('Invalid demographic or diabetes values.','قيم العمر أو مدة السكري غير صحيحة.'));
- if(diabetesYears>age)throw Error(t('Years with diabetes cannot exceed the patient age.','لا يمكن أن تزيد مدة الإصابة بالسكري عن عمر المريض.'));
- const medical=readMedicalFields(form);
- if(medical.history.length>1500||medical.otherDiagnoses.length>500||medical.medications.length>1600)throw Error(t('Clinical text exceeds permitted limits.','النص السريري أطول من الحد المسموح.'));
- const clinicCode=clinicKey(),patientId=clinicCode+'_'+id;
- if(current.patients.some(p=>p.id===patientId))throw Error(t('Study ID already exists in this clinic.','رمز هذا المريض موجود مسبقًا في العيادة.'));
+ if(!namePattern.test(firstName)||!namePattern.test(lastName))throw Error(t('Enter first and last names separately.','أدخل الاسم الأول واسم العائلة بشكل منفصل.'));
+ const age=Number(f.get('age')),rawYears=String(f.get('diabetesYears')||'').trim();
+ const elora=readPatientCrf(f,age,Number(f.get('lab_hba1c')));
+ const diabetesYears=elora.diabetesDurationUnknown?null:Number(rawYears);
+ if(!Number.isInteger(age)||age<18||age>75||
+  (!elora.diabetesDurationUnknown&&(!rawYears||!Number.isInteger(diabetesYears)||diabetesYears<0||diabetesYears>age)))
+  throw Error(t('Age or diabetes duration is inconsistent with ELORA eligibility.','العمر أو مدة السكري غير متوافقين مع شروط ELORA.'));
+ if(elora.consentDate>String(f.get('date')||''))throw Error(t('Consent must be obtained no later than the Baseline visit.','يجب الحصول على الموافقة في موعد لا يتجاوز الزيارة الأساسية.'));
+ const participantInitials=String(f.get('participantInitials')||'').trim().slice(0,12);
+ if(!participantInitials||participantInitials.length>12)throw Error('Participant initials required');
+ const relevant=elora.relevantHistory,historyOther=String(f.get('historyOther')||'').trim().slice(0,500);
+ const translate={'Hypertension':'Hypertension','Dyslipidemia':'Dyslipidemia','ASCVD':'Coronary artery disease','HF':'Heart failure','CKD':'Chronic kidney disease','Other':'Other'};
+ const diagnoses=relevant.filter(v=>translate[v]).map(v=>translate[v]);
+ const clinicCode=clinicKey(),random=new Uint8Array(10);crypto.getRandomValues(random);
+ const id='P-'+Array.from(random,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase(),patientId=clinicCode+'_'+id;
  const baseline=getVisitValues(form,'baseline');
- const payload={clinicCode,patientCode:id,age,sex:String(f.get('sex')),diabetesYears,...medical,
-  createdBy:current.user.uid,createdAt:serverTimestamp()};
- // Atomic write: both the patient profile and baseline must succeed together.
+ const payload={clinicCode,patientCode:id,age,sex:String(f.get('sex')),diabetesYears,
+  history:historyOther,diagnoses,otherDiagnoses:historyOther,medications:elora.concurrentTherapy,
+  elora,createdBy:current.user.uid,createdAt:serverTimestamp()};
  const batch=writeBatch(db);
  batch.set(doc(db,patientCollection(),patientId),payload);
  batch.set(doc(db,directoryCollection(),patientId),{
-  clinicCode,firstName,lastName,createdBy:current.user.uid,createdAt:serverTimestamp()
+  clinicCode,firstName,lastName,participantInitials,createdBy:current.user.uid,createdAt:serverTimestamp()
  });
  batch.set(doc(db,patientCollection(),patientId,'visits','baseline'),baseline);
  await batch.commit();
- current.patient=patientId;current.view='patients';
- await loadRecords();
+ current.patient=patientId;current.view='patients';await loadRecords();
  const patient=current.patients.find(p=>p.id===patientId);
  if(patient){render();await showVisits(patient)}
- status(t('Patient and Baseline visit saved together.','تم حفظ المريض وزيارة Baseline معًا.'));
+ status(t('ELORA participant and Baseline saved together.','تم حفظ مشارك ELORA والزيارة الأساسية معًا.'));
 }
 async function updateMedicalProfile(form,patient){
  if(!eligiblePatientWrite(patient))throw Error(t('Only the assigned clinic may edit medical history.','العيادة المسؤولة فقط يمكنها تعديل التاريخ المرضي.'));
@@ -659,45 +661,41 @@ async function showVisits(patient){
  }
 }
 function openEnrollForm(){
- const form='<form id="enrollForm" class="patient-wizard">'+
- '<div class="wizard-progress"><div class="wizard-progress-head"><span>'+t('New patient · Guided registration','مريض جديد · تسجيل بخطوات سهلة')+'</span><strong id="wizardProgressText">1 / 3</strong></div>'+
+ const lang=current.language;
+ const html='<form id="enrollForm" class="patient-wizard elora-wizard">'+
+ '<div class="wizard-progress"><div class="wizard-progress-head"><span>'+t('ELORA · Guided CRF','ELORA · تعبئة نموذج الدراسة')+'</span><strong id="wizardProgressText">1 / 3</strong></div>'+
  '<div class="wizard-track"><span id="wizardProgressFill" style="width:33.33%"></span></div></div>'+
  '<section class="wizard-step" data-wizard-step="0">'+
- '<div class="wizard-kicker">'+t('STEP 01 · PATIENT','الخطوة 01 · المريض')+'</div>'+
- '<h2>'+t('What is the patient’s name?','ما اسم المريض؟')+'</h2>'+
- '<p class="muted">'+t('First and last name only. The secure clinic directory stores the name separately from the study records.','الاسم الأول واسم العائلة فقط. يُحفظ الاسم بدليل خاص بالعيادة منفصل عن سجلات الدراسة.')+'</p>'+
- '<div class="field-grid"><label>'+t('First name','الاسم الأول')+'<input name="firstName" maxlength="60" autocomplete="off" required placeholder="'+t('First name','الاسم الأول')+'"></label>'+
- '<label>'+t('Last name','اسم العائلة')+'<input name="lastName" maxlength="60" autocomplete="off" required placeholder="'+t('Family name','اسم العائلة')+'"></label>'+
- '<label>'+t('Age','العمر')+'<input name="age" type="number" min="18" max="110" required></label>'+
- '<label>'+t('Sex','الجنس')+'<select name="sex"><option value="Male">'+t('Male','ذكر')+'</option><option value="Female">'+t('Female','أنثى')+'</option></select></label>'+
- '<label>'+t('Years since type 2 diabetes diagnosis','سنوات الإصابة بالسكري من النوع الثاني')+
- '<input name="diabetesYears" type="number" min="0" max="100" step="1" required></label></div></section>'+
+ '<div class="wizard-kicker">'+t('STEP 01 · PARTICIPANT & ELIGIBILITY','الخطوة 01 · المريض والأهلية')+'</div>'+
+ '<h2>'+t('Participant registration & screening','تسجيل المشارك وفحص الأهلية')+'</h2>'+
+ '<p class="muted">'+t('Clinic-only name used for searching. Screening and consent must match the approved ELORA CRF.','اسم المريض يظهر لعيادته فقط. يجب توثيق الأهلية والموافقة وفق CRF المعتمد.')+'</p>'+
+ '<div class="field-grid">'+
+ '<label>'+t('First name','الاسم الأول')+'<input name="firstName" maxlength="60" autocomplete="off" required></label>'+
+ '<label>'+t('Last name','اسم العائلة')+'<input name="lastName" maxlength="60" autocomplete="off" required></label>'+
+ '<label>'+t('Age (years)','العمر (سنة)')+'<input name="age" type="number" min="18" max="75" required></label>'+
+ '<label>'+t('Gender','الجنس')+'<select name="sex"><option value="Male">'+t('Male','ذكر')+'</option><option value="Female">'+t('Female','أنثى')+'</option></select></label>'+
+ '<label>'+t('Years with diabetes (when known)','سنوات الإصابة بالسكري (إن كانت معروفة)')+'<input name="diabetesYears" type="number" min="0" max="75" step="1"></label></div>'+
+ screeningHtml(lang)+'</section>'+
  '<section class="wizard-step" data-wizard-step="1" hidden>'+
- '<div class="wizard-kicker">'+t('STEP 02 · HISTORY','الخطوة 02 · التاريخ المرضي')+'</div>'+
- '<h2>'+t('Diabetes history and medication','تاريخ السكري والأدوية')+'</h2>'+
- '<p class="muted">'+t('Select comorbidities and record baseline medications, doses and frequency.','اختر الأمراض المصاحبة وسجّل الأدوية الأساسية وجرعاتها وتكرارها.')+'</p>'+
- medicalFields()+'</section>'+
+ '<div class="wizard-kicker">'+t('STEP 02 · TREATMENT PROFILE','الخطوة 02 · بيانات العلاج')+'</div>'+
+ '<h2>'+t('History, GLENPA and concurrent therapies','التاريخ المرضي وGLENPA والعلاجات المصاحبة')+'</h2>'+
+ treatmentProfileHtml(lang)+
+ '<label class="span2">'+t('Other relevant history (specify, if selected)','تاريخ مرضي آخر (اذكر التفاصيل إن اخترت أخرى)')+
+ '<textarea name="historyOther" maxlength="500" rows="2"></textarea></label></section>'+
  '<section class="wizard-step" data-wizard-step="2" hidden>'+
  '<div class="wizard-kicker">'+t('STEP 03 · BASELINE','الخطوة 03 · الزيارة الأساسية')+'</div>'+
- '<h2>'+t('Complete the first visit','أكمل تفاصيل الزيارة الأولى')+'</h2>'+
- '<p class="muted">'+t('Baseline is saved together with the new patient in one operation.','تُحفظ زيارة Baseline مع المريض الجديد في عملية واحدة.')+'</p>'+
- '<div class="field-grid"><label>'+t('Baseline visit date','تاريخ الزيارة الأساسية')+'<input type="date" name="date" required></label>'+
- '<label>HbA1c (%)<input type="number" min="3" max="20" step="0.1" name="hba1c" required></label>'+
- '<label>'+t('Fasting glucose (mg/dL)','السكر الصائم (ملغم/دل)')+'<input type="number" min="30" max="1000" step="1" name="fpg" required></label>'+
- '<label>eGFR (mL/min/1.73m²)<input type="number" min="0" max="200" step="0.1" name="egfr"></label>'+
- '<label>'+t('Weight (kg)','الوزن (كغم)')+'<input type="number" min="1" max="400" step="0.1" name="weight"></label>'+
- '<label>'+t('Glenpa strength','تركيز جلينبا')+'<select name="dose"><option value="10/5 mg">10/5 mg</option><option value="25/5 mg">25/5 mg</option></select></label>'+
- '<label class="span2">'+t('Adverse events','الأحداث الضارة')+'<textarea name="adverseEvent" maxlength="400" rows="2"></textarea></label>'+
- '<label class="span2">'+t('Baseline medication changes','تغييرات الأدوية في الزيارة الأساسية')+'<textarea name="medicationChanges" maxlength="400" rows="2"></textarea></label>'+
- '<label class="span2">'+t('New diagnoses','التشخيصات الجديدة')+'<textarea name="diagnosis" maxlength="400" rows="2"></textarea></label>'+
- '<label class="span2">'+t('Clinical notes','الملاحظات السريرية')+'<textarea name="notes" maxlength="400" rows="2"></textarea></label></div></section>'+
+ '<h2>'+t('Baseline laboratory and clinical data','تحاليل وبيانات الزيارة الأساسية')+'</h2>'+
+ '<div class="field-grid">'+
+ '<label>'+t('Baseline date','تاريخ Baseline')+'<input type="date" name="date" required></label></div>'+
+ labsHtml('baseline',lang)+
+ '<div class="security-note">'+t('Save creates the participant record and Baseline together. GLENPA remains the medicine name; ELORA is the study name.','الحفظ ينشئ سجل المريض وزيارة Baseline معًا. GLENPA هو اسم الدواء وELORA هو اسم الدراسة.')+'</div></section>'+
  '<div class="wizard-actions"><button class="secondary" type="button" id="wizardBack" hidden>'+t('← Previous','← السابق')+'</button>'+
  '<button class="cta" type="button" id="wizardNext">'+t('Continue →','متابعة ←')+'</button>'+
- '<button class="cta" type="submit" id="wizardSave" hidden>'+t('Save patient + Baseline','حفظ المريض والزيارة الأساسية')+'</button>'+
+ '<button class="cta" type="submit" id="wizardSave" hidden>'+t('Save ELORA participant & Baseline','حفظ المشارك والزيارة الأساسية')+'</button>'+
  '<button class="secondary" type="button" data-nav="patients">'+t('Cancel','إلغاء')+'</button></div>'+
- '<p class="wizard-hint">'+t('Enter to continue. No patient data is saved until the final confirmation.','اضغط Enter للمتابعة. لا تُحفظ أي بيانات قبل التأكيد النهائي.')+'</p></form>';
- $('view').innerHTML=panel(t('Patient registration','تسجيل مريض'),form);
- const first=$('view').querySelector('[name="firstName"]');first?.focus();
+ '<p class="wizard-hint">'+t('Nothing is saved before final confirmation. Ineligible participants cannot be enrolled.','لا تُحفظ أي بيانات قبل التأكيد النهائي. لا يمكن تسجيل غير المستوفين لشروط الأهلية.')+'</p></form>';
+ $('view').innerHTML=panel(t('ELORA · Screening & Baseline','ELORA · الفحص والزيارة الأساسية'),html);
+ $('view').querySelector('[name="firstName"]')?.focus();
 }
 function wizardStep(form){
  return Number(form.dataset.wizardStep||0);
@@ -722,6 +720,14 @@ function nextWizardStep(form){
   if(!input.checkValidity()){input.reportValidity();return}
  }
  if(currentStep===0){
+  // Block progression if the participant fails an inclusion or exclusion criterion.
+  for(const [key,english,arabic,expected] of ELORA_SCREENING){
+   const choice=new FormData(form).get('sc_'+key);
+   if(choice!==(expected?'yes':'no')){
+    status(t('Screening not eligible or incomplete: ','الأهلية غير مكتملة أو غير مستوفاة: ')+t(english,arabic),'error');
+    return;
+   }
+  }
   const first=String(new FormData(form).get('firstName')||'').trim(),last=String(new FormData(form).get('lastName')||'').trim();
   const correct=/^[\p{L}][\p{L}\p{M}'-]{1,59}$/u;
   if(!correct.test(first)||!correct.test(last)){status(t('Enter exactly two name parts, without additional spaces.','أدخل الاسم الأول واسم العائلة دون فراغات داخل كل جزء.'),'error');return}
