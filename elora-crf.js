@@ -126,12 +126,13 @@ export function followupHtml(phase,lang='en'){
  '<label class="span2">'+label('Relevant history at this visit','التاريخ المرضي المهم في هذه الزيارة',lang)+'<textarea name="visitRelevantHistory" maxlength="600" rows="2"></textarea></label>'+
  select('satisfaction',label("Doctor's overall treatment satisfaction","تقييم الطبيب للرضا العام عن العلاج",lang),ELORA_SATISFACTION,lang,true)+
  '</div></div>'+
- (last?'<div class="elora-section"><h3>'+label('5 | Final study status (Month 3 or early exit)','5 | الوضع النهائي للدراسة (الشهر الثالث أو الانسحاب المبكر)',lang)+'</h3>'+
- '<div class="field-grid">'+select('finalStatus',label('Final study status','الوضع النهائي',lang),['Completed','Withdrawal','Lost to follow-up','Others'],lang,true)+
- input('lastContactDate',label('Last contact date','آخر تاريخ تواصل',lang),'date','required')+
+ ((last||phase==='followup1')?'<div class="elora-section"><h3>'+label(last?'5 | Final study status (Month 3)':'Early exit (if applicable)',last?'5 | الوضع النهائي للدراسة (الشهر الثالث)':'خروج مبكر (إن وجد)',lang)+'</h3>'+
+ '<p class="help">'+label(last?'Complete final status and investigator details.':'Leave final status blank unless the participant exits early.',last?'أكمل الوضع النهائي وبيانات الباحث.':'اترك الوضع النهائي فارغًا إلا إذا خرج المشارك مبكرًا.',lang)+'</p>'+
+ '<div class="field-grid">'+select('finalStatus',label('Final study status','الوضع النهائي',lang),last?['Completed','Withdrawal','Lost to follow-up','Others']:['Withdrawal','Lost to follow-up','Others'],lang,last)+
+ input('lastContactDate',label('Last contact date','آخر تاريخ تواصل',lang),'date',last?'required':'')+
  '<label class="span2">'+label('Reason for early exit / Other status','سبب الخروج المبكر / وضع آخر',lang)+'<textarea name="earlyExitReason" rows="2" maxlength="400"></textarea></label>'+
- input('investigatorSignature',label('Investigator signature / recorded name','توقيع / اسم الباحث المُوثّق',lang),'text','required maxlength="120"')+
- input('investigatorSignatureDate',label('Investigator signature date','تاريخ توقيع الباحث',lang),'date','required')+
+ input('investigatorSignature',label('Investigator signature / recorded name','توقيع / اسم الباحث الموثّق',lang),'text',(last?'required ':'')+'maxlength="120"')+
+ input('investigatorSignatureDate',label('Investigator signature date','تاريخ توقيع الباحث',lang),'date',last?'required':'')+
  '</div></div>':'')+
  '<div class="elora-section"><h3>'+label('Safety | CIOMS Form','السلامة | نموذج CIOMS',lang)+'</h3>'+
  '<p class="help">'+label('For a suspected adverse drug reaction, complete the applicable CIOMS safety documentation and follow your organization’s pharmacovigilance reporting procedure. Recording an ADR here does not replace safety reporting.','عند الاشتباه بتفاعل دوائي ضار، يجب تعبئة نموذج CIOMS المطلوب واتباع إجراءات اليقظة الدوائية المعتمدة. التسجيل هنا لا يُغني عن الإبلاغ الرسمي.',lang)+'</p>'+
@@ -210,7 +211,7 @@ export function readVisitCrf(form,phase){
   safetyPhysicianSignature:val(form,'safetyPhysicianSignature').slice(0,120),
   safetySignatureDate:val(form,'safetySignatureDate')
  };
- if(phase==='followup2'){
+ if(phase==='followup2'||(phase==='followup1'&&val(form,'finalStatus'))){
   const finalStatus=val(form,'finalStatus');
   if(!['Completed','Withdrawal','Lost to follow-up','Others'].includes(finalStatus))throw Error('Final study status required');
   followup.finalStatus=finalStatus;
