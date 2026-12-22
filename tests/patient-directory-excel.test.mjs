@@ -41,7 +41,7 @@ test('Patient name can only be read by assigned clinic, not administrator, and c
  assert.ok(rules.includes('existsAfter(/databases/$(database)/documents/patientDirectory/$(patientId))'));
  assert.ok(!rules.includes('allow read, write: if true'));
  const csv=portal.slice(portal.indexOf('async function exportCodedCSV(){'),portal.indexOf('async function downloadQR()'));
- assert.ok(csv.includes('baselineMedications'));
+ assert.ok(csv.includes('legacyMedications')&&csv.includes('concurrentTherapy'));
  assert.ok(!csv.includes('firstName'));
  assert.ok(!csv.includes('lastName'));
 });
