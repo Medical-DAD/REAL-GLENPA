@@ -626,15 +626,23 @@ async function showVisits(patient){
   if(current.patient!==patient.id||current.view!=='patients'||!$('visitsArea'))return;
   const records=new Map(result.docs.map(d=>[d.id,d.data()]));
   current.visitDocs=records;
-  if($('patientTrends'))$('patientTrends').innerHTML=patientTrendMarkup(records,{ar:current.language==='ar'});
-  if($('patientQuality'))$('patientQuality').innerHTML=patientQualityMarkup(patient,records,{ar:current.language==='ar'});
+  if($('patientTrends'))$('patientTrends').innerHTML=patient.elora?
+   patientTrendMarkup(records,{ar:current.language==='ar'}):
+   '<p class="muted">'+t('Legacy follow-up records are preserved without reinterpretation under the ELORA schedule.','تبقى زيارات النموذج القديم محفوظة دون إعادة تفسيرها وفق مواعيد ELORA.')+'</p>';
+  if($('patientQuality'))$('patientQuality').innerHTML=patient.elora?
+   patientQualityMarkup(patient,records,{ar:current.language==='ar'}):
+   '<p class="muted">'+t('Historical records: use the original study CRF for quality assessment.','السجلات السابقة: يجب الرجوع إلى نموذج الدراسة الأصلي لتقييم الجودة.')+'</p>';
   const phases=patientVisitPhases(patient);
   const n=phases.filter(phase=>records.has(phase)).length;
   if($('patientVisitCount'))$('patientVisitCount').textContent=n+' / 3';
   const canWrite=isClinic()&&patient.clinicCode===clinicKey();
   $('visitsArea').innerHTML=phases.map((phase,index)=>{
    const v=records.get(phase),prior=index===0||records.has(phases[index-1]);
+   const endedEarly=Boolean(patient.elora?.version===ELORA_VERSION&&phase==='followup2'&&
+    ['Withdrawal','Lost to follow-up','Others'].includes(records.get('followup1')?.elora?.finalStatus));
    const step='<span class="visit-step">'+(index+1)+'</span>';
+   if(!v&&endedEarly)return '<article class="visit-card completed"><div class="visit-title-line">'+step+
+    '<div><strong>'+visitLabel(phase)+'</strong><div class="muted">'+t('Not applicable after documented early exit','لا تنطبق بعد توثيق الخروج المبكر')+'</div></div></div></article>';
    if(!v)return '<article class="visit-card pending"><div class="visit-title-line">'+step+'<div><strong>'+visitLabel(phase)+'</strong><div class="muted">'+t('Not recorded yet','لم تُسجّل بعد')+'</div></div>'+
     '<span class="visit-status">'+t('Pending','بانتظار التسجيل')+'</span></div>'+
     (canWrite&&prior?'<button class="cta" type="button" data-addvisit="'+phase+'">'+t('Record this visit','تسجيل هذه الزيارة')+'</button>':
