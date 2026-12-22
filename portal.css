@@ -102,7 +102,7 @@ details.visit-card summary:focus-visible{outline:2px solid var(--primary);outlin
  .clinic-detail-count{min-width:95px}
 }
 
-/* GLENPA REAL signature loader: accessible branded motion with graceful reduced-motion fallback */
+/* ELORA signature loader: accessible branded motion with graceful reduced-motion fallback */
 .page-loader{
  position:fixed;inset:0;z-index:9999;display:grid;place-items:center;
  background:radial-gradient(circle at 12% 14%,rgba(58,204,167,.11),transparent 38%),
