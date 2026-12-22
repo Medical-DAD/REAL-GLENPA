@@ -86,7 +86,7 @@ export function aggregateStudy(patients,visitsByPatient,clinicList=[],today=new 
  const table=visitsByPatient instanceof Map?visitsByPatient:new Map();
  const clinics=(Array.isArray(clinicList)?clinicList:[]).map(c=>{
   const enrolled=list.filter(p=>p.clinicCode===c.id);
-  const visitCounts=STUDY_PHASES.map(phase=>enrolled.filter(p=>normalizeVisits(table.get(p.id)).has(phase)).length);
+  const visitCounts=STUDY_PHASES.map(phase=>enrolled.filter(p=>p.elora&&normalizeVisits(table.get(p.id)).has(phase)).length);
   return {id:c.id,doctorName:c.doctorName||'',enrolled:enrolled.length,target:STUDY_TARGET_PER_CLINIC,
     completion:Math.round(enrolled.length/STUDY_TARGET_PER_CLINIC*100),visitCounts};
  });
@@ -100,7 +100,7 @@ export function aggregateStudy(patients,visitsByPatient,clinicList=[],today=new 
   const change={};
   if(index!==0){
    for(const metric of STUDY_MEASURES){
-    const paired=list.map(p=>{
+    const paired=list.filter(p=>p.elora).map(p=>{
      const v=normalizeVisits(table.get(p.id));
      const a=number(v.get('baseline')?.[metric.key]),b=number(v.get(phase)?.[metric.key]);
      return a!==null&&b!==null?b-a:null;
@@ -122,7 +122,7 @@ export function aggregateStudy(patients,visitsByPatient,clinicList=[],today=new 
  return {
   generatedAt:new Date().toISOString(),today,enrolled:list.length,legacyCount,clinicCount:clinics.length,
   totalTarget:clinics.length*STUDY_TARGET_PER_CLINIC,remaining:Math.max(0,clinics.length*STUDY_TARGET_PER_CLINIC-list.length),
-  visitCounts:counts,completed:list.filter(p=>STUDY_PHASES.every(k=>normalizeVisits(table.get(p.id)).has(k))).length,
+  visitCounts:counts,completed:list.filter(p=>p.elora&&STUDY_PHASES.every(k=>normalizeVisits(table.get(p.id)).has(k))).length,
   clinics,phases:phaseStats,quality:{errors:issues.filter(x=>x.severity==='error').length,
    warnings:issues.filter(x=>x.severity==='warning').length,
    notices:issues.filter(x=>x.severity==='notice').length,
