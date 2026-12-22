@@ -4,7 +4,8 @@ import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmail
 import{getFirestore,doc,getDoc,getDocs,collection,query,where,setDoc,updateDoc,writeBatch,serverTimestamp}from'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 import{firebaseConfig}from'./firebase-config.js';
 import{downloadClinicTemplate,readClinicTemplate}from'./excel-lite.js?v=20261014-excel-fix-v4';
-import{STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv}from'./study-analytics.js?v=20261015-report-v1';
+import{STUDY_PHASES,STUDY_MEASURES,validDate,evaluatePatient,aggregateStudy,patientTrendMarkup,patientQualityMarkup,reportHtml,qualityCsv,clinicSummaryCsv}from'./study-analytics.js?v=elora-v1';
+import{ELORA_VERSION,ELORA_PHASES,ELORA_SCREENING,screeningHtml,treatmentProfileHtml,labsHtml,followupHtml,readPatientCrf,readVisitCrf,eloraPatientDetails,eloraDetails}from'./elora-crf.js?v=elora-v1';
 
 const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
 const ADMIN_EMAIL='medicaldepartmentdad@gmail.com';
@@ -15,7 +16,7 @@ const INTERNAL_CLINIC_DOMAIN='glenpa-real.firebaseapp.com';
 const ADMIN_PAGE=document.body.dataset.portal==='admin';
 const WEB_URL='https://medical-dad.github.io/REAL-GLENPA/';
 const $=id=>document.getElementById(id);
-const current={language:'en',theme:'blue',user:null,profile:null,view:'overview',clinics:[],patients:[],users:[],patient:null,selectedClinic:null,visitDocs:new Map(),patientNames:new Map(),nameDirectoryReady:false,bulkRows:null,settings:{studyTitle:'GLENPA REAL',enrollmentEnabled:false},busy:false,alert:'',ready:false};
+const current={language:'en',theme:'blue',user:null,profile:null,view:'overview',clinics:[],patients:[],users:[],patient:null,selectedClinic:null,visitDocs:new Map(),patientNames:new Map(),nameDirectoryReady:false,bulkRows:null,settings:{studyTitle:'ELORA',enrollmentEnabled:false},busy:false,alert:'',ready:false};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const t=(en,ar)=>current.language==='ar'?ar:en;
 const isAdmin=()=>current.profile?.role==='study_oversight';
@@ -196,7 +197,7 @@ function clinicsView(){
    '<td><button class="link" type="button" data-editclinic="'+esc(c.id)+'">'+t('Edit','تعديل')+'</button></td></tr>';
  }).join('')+'</tbody></table></div>');
 }
-// Clinical profile fields mirror the original GLENPA REAL baseline form.
+// Clinical profile fields mirror the original ELORA baseline form.
 // No patient names or other direct identifiers are collected.
 const COMORBIDITIES=[
  ['Hypertension','ارتفاع ضغط الدم'],
@@ -214,8 +215,11 @@ const COMORBIDITIES=[
  ['Asthma','الربو'],
  ['Other','أخرى']
 ];
-const VISIT_PHASES=['baseline','month3','month6'];
-const visitLabel=phase=>({baseline:t('Baseline · Visit 1','الزيارة الأساسية · Baseline'),month3:t('Follow-up 1 · Month 3','المتابعة الأولى · الشهر الثالث'),month6:t('Follow-up 2 · Month 6','المتابعة الثانية · الشهر السادس')})[phase]||phase;
+const LEGACY_PHASES=['baseline','month3','month6'];
+const VISIT_PHASES=ELORA_PHASES;
+const patientVisitPhases=p=>p?.elora?.version===ELORA_VERSION?ELORA_PHASES:LEGACY_PHASES;
+const prevPhase=(p,phase)=>{const list=patientVisitPhases(p),i=list.indexOf(phase);return i>0?list[i-1]:null};
+const visitLabel=phase=>({baseline:t('Baseline · Visit 1','الزيارة الأساسية · Baseline'),followup1:t('Follow-up 1 · Month 1','المتابعة الأولى · الشهر الأول'),followup2:t('Follow-up 2 · Month 3','المتابعة الثانية · الشهر الثالث'),month3:t('Legacy Follow-up · Month 3','متابعة سابقة · الشهر الثالث'),month6:t('Legacy Follow-up · Month 6','متابعة سابقة · الشهر السادس')})[phase]||phase;
 const showValue=value=>value===undefined||value===null||String(value).trim()===''?t('Not recorded','غير مسجّل'):esc(value);
 const labelComorbidity=value=>{const pair=COMORBIDITIES.find(c=>c[0]===value);return pair?t(pair[0],pair[1]):esc(value)};
 function medicationLines(p){
@@ -318,7 +322,7 @@ function reportsView(){
  if(!isAdmin())return panel(t('Restricted','غير مصرح'),t('Administrator access required.','يتطلب صلاحية الأدمن.'));
  const clinicCounts=current.clinics.map(c=>({id:c.id,n:current.patients.filter(p=>p.clinicCode===c.id).length}));
  const total=current.patients.length,target=current.clinics.length*20;
- return '<div class="reports-hero"><div><div class="report-eyebrow">'+t('GLENPA REAL · EVIDENCE WORKSPACE','GLENPA REAL · مساحة الدراسة')+'</div>'+
+ return '<div class="reports-hero"><div><div class="report-eyebrow">'+t('ELORA · EVIDENCE WORKSPACE','ELORA · مساحة الدراسة')+'</div>'+
  '<h2>'+t('Study reporting, ready in one click','تقارير الدراسة جاهزة بضغطة زر')+'</h2>'+
  '<p>'+t('Generate descriptive results directly from Firestore. Downloads contain no patient names or direct identifiers.','أنشئ تقارير وصفية من بيانات Firestore الفعلية. التنزيلات لا تحتوي أسماء المرضى أو معرّفاتهم الشخصية.')+'</p></div>'+
  '<div class="report-enrollment-pill"><strong>'+total+' / '+target+'</strong><span>'+t('enrolled patients / total target','مريض مسجل / إجمالي المستهدف')+'</span></div></div>'+
@@ -390,14 +394,14 @@ async function runStudyReport(kind){
  const stats=await gatherStudyReport();
  const stamp=new Date().toISOString().slice(0,10);
  if(kind==='html'){
-  downloadTextFile(reportHtml(stats,{ar:current.language==='ar'}),'GLENPA-REAL-Study-Report-'+stamp+'.html','text/html;charset=utf-8');
+  downloadTextFile(reportHtml(stats,{ar:current.language==='ar'}),'ELORA-Study-Report-'+stamp+'.html','text/html;charset=utf-8');
  }else if(kind==='quality'){
   const place=$('studyQualityResults');
   if(place)place.innerHTML=studyQualityView(stats);
  }else if(kind==='issues'){
-  downloadTextFile(qualityCsv(stats),'GLENPA-REAL-Data-Quality-'+stamp+'.csv','text/csv;charset=utf-8');
+  downloadTextFile(qualityCsv(stats),'ELORA-Data-Quality-'+stamp+'.csv','text/csv;charset=utf-8');
  }else if(kind==='clinics'){
-  downloadTextFile(clinicSummaryCsv(stats),'GLENPA-REAL-Clinic-Summary-'+stamp+'.csv','text/csv;charset=utf-8');
+  downloadTextFile(clinicSummaryCsv(stats),'ELORA-Clinic-Summary-'+stamp+'.csv','text/csv;charset=utf-8');
  }
  if(statusEl)statusEl.textContent=t('Report generated from saved Firestore records. Patients: ','تم إنشاء التقرير من سجلات Firestore المحفوظة. المرضى: ')+stats.enrolled+
    (kind==='clinics'?'':t(' · reviewed issues: ',' · ملاحظات الجودة: ')+stats.quality.issues.length)+
@@ -431,7 +435,7 @@ function usersView(){
 function settingsView(){
  if(!isAdmin())return '';
  return panel(t('Study configuration','إعدادات الدراسة'),
- '<form id="settingsForm"><div class="field-grid"><label>'+t('Study title','اسم الدراسة')+'<input name="studyTitle" value="'+esc(current.settings.studyTitle||'GLENPA REAL')+'" maxlength="90" required></label>'+
+ '<form id="settingsForm"><div class="field-grid"><label>'+t('Study title','اسم الدراسة')+'<input name="studyTitle" value="'+esc(current.settings.studyTitle||'ELORA')+'" maxlength="90" required></label>'+
  '<label>'+t('Patient enrollment','تسجيل المرضى')+'<select name="enrollmentEnabled"><option value="false" '+(!current.settings.enrollmentEnabled?'selected':'')+'>'+t('Disabled','متوقف')+'</option><option value="true" '+(current.settings.enrollmentEnabled?'selected':'')+'>'+t('Enabled','مفعّل')+'</option></select></label></div>'+
  '<div class="actions"><button class="cta" type="submit">'+t('Save to Firestore','حفظ في Firestore')+'</button></div></form>'+
  '<p class="help">'+t('Turn on enrollment only after approving access controls, clinical governance and validation.','لا تفعّل تسجيل المرضى إلا بعد اعتماد الصلاحيات والحوكمة السريرية والتحقق من النظام.')+'</p>');
@@ -461,7 +465,7 @@ function renderQR(){
  const button=$('downloadQR');if(button)button.disabled=true;
  const ctx=c.getContext('2d');const gradient=ctx.createLinearGradient(0,0,960,1220);gradient.addColorStop(0,'#132e46');gradient.addColorStop(.7,'#1a6f73');gradient.addColorStop(1,'#1f9c88');
  ctx.fillStyle=gradient;ctx.fillRect(0,0,960,1220);ctx.textAlign='center';
- ctx.fillStyle='#fff';ctx.font='bold 57px system-ui';ctx.fillText('GLENPA REAL',480,125);
+ ctx.fillStyle='#fff';ctx.font='bold 57px system-ui';ctx.fillText('ELORA',480,125);
  ctx.fillStyle='#c8ece8';ctx.font='25px system-ui';ctx.fillText('STUDY PORTAL · DIGITAL ACCESS',480,172);
  // A QR code is only displayed after the QR library has generated a scannable matrix.
  const square=720,x=120,y=242;
@@ -497,7 +501,7 @@ async function loadRecords(){
     current.patientNames=new Map();current.nameDirectoryReady=false;
    }
   }else{current.patientNames=new Map();current.nameDirectoryReady=false;}
-  try{const settings=await getDoc(doc(db,'siteSettings','main'));current.settings=settings.exists()?settings.data():{studyTitle:'GLENPA REAL',enrollmentEnabled:false}}catch(e){current.settings={studyTitle:'GLENPA REAL',enrollmentEnabled:false}}
+  try{const settings=await getDoc(doc(db,'siteSettings','main'));current.settings=settings.exists()?settings.data():{studyTitle:'ELORA',enrollmentEnabled:false}}catch(e){current.settings={studyTitle:'ELORA',enrollmentEnabled:false}}
   if(isAdmin()){
    const users=await getDocs(collection(db,'userProfiles'));current.users=users.docs.filter(d=>d.data().clinicCode!=='clinicdemo').map(d=>({id:d.id,...d.data()}));
   }
@@ -511,8 +515,24 @@ async function loadRecords(){
 function eligiblePatientWrite(patient){
  return isClinic()&&patient.clinicCode===clinicKey();
 }
-function getVisitValues(form,phase){
- const f=new FormData(form),date=String(f.get('date')||'').trim();
+function getVisitValues(form,phase,patient=null){
+ if(ELORA_PHASES.includes(phase)){
+  const crf=readVisitCrf(new FormData(form),phase);
+  const f=new FormData(form);
+  const date=String(f.get('date')||'');
+  if(!validDate(date))throw Error(t('Enter a valid visit date.','أدخل تاريخ زيارة صحيحًا.'));
+  const dose=phase==='baseline'?String(f.get('prescribedStrength')||''):
+   ['10/5 mg','25/5 mg'].includes(crf.treatmentStatus)?crf.treatmentStatus:patient?.elora?.prescribedStrength||'';
+  if(!['10/5 mg','25/5 mg'].includes(dose))throw Error('GLENPA strength missing');
+  const l=crf.labs;
+  return {phase,date,hba1c:l.hba1c??null,fpg:l.fpg??null,weight:l.weight??null,
+   egfr:l.egfr??null,creatinine:l.creatinine??null,dose,
+   adverseEvent:(crf.adrs||[]).join(', '),
+   medicationChanges:crf.treatmentChanges||'',
+   diagnosis:crf.relevantHistory||'',notes:'',
+   elora:crf,updatedBy:current.user.uid,updatedAt:serverTimestamp()};
+ }
+  const f=new FormData(form),date=String(f.get('date')||'').trim();
  const hba1c=Number(f.get('hba1c')),fpg=Number(f.get('fpg'));
  const egfr=f.get('egfr')===''?null:Number(f.get('egfr'));
  const weight=f.get('weight')===''?null:Number(f.get('weight'));
@@ -529,6 +549,7 @@ function getVisitValues(form,phase){
   diagnosis:value('diagnosis'),notes:value('notes'),
   updatedBy:current.user.uid,updatedAt:serverTimestamp()};
 }
+
 async function enrollPatient(form){
  if(!isClinic()||current.settings.enrollmentEnabled!==true||!current.nameDirectoryReady)throw Error(t('Enrollment is disabled until the clinic name-directory rules are published.','تسجيل المريض غير متاح قبل نشر قواعد دليل أسماء المرضى في Firebase.'));
  const f=new FormData(form);
@@ -924,12 +945,12 @@ async function exportCodedCSV(){
  }
  const csv=rows.map(row=>row.map(escapeCsv).join(',')).join('\r\n');
  const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
- const link=document.createElement('a');link.href=url;link.download='GLENPA-REAL-Complete-Patient-History.csv';link.click();
+ const link=document.createElement('a');link.href=url;link.download='ELORA-Complete-Patient-History.csv';link.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function downloadQR(){
  const canvas=$('qrCanvas');if(!canvas||typeof window.QRCode==='undefined')return status(t('QR generator is unavailable.','مولّد QR غير متاح.'),'error');
- const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='GLENPA-REAL-QR.png';a.click();
+ const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='ELORA-QR.png';a.click();
 }
 async function safeAction(job){
  if(current.busy)return;current.busy=true;
@@ -960,8 +981,8 @@ async function handleClick(e){
   const user=current.users.find(x=>x.id===remove.dataset.removeuser);
   if(!user||user.role!=='clinic'||user.id===current.user.uid||user.removed===true)return;
   const confirmed=window.confirm(t(
-   'Remove '+user.username+' from GLENPA REAL? Access to all study data will be revoked immediately. The underlying Firebase Authentication account must be deleted using the local administrator tool.',
-   'إزالة '+user.username+' من GLENPA REAL؟ سيتم إيقاف وصوله إلى جميع بيانات الدراسة فورًا. حذف الحساب نهائيًا من Firebase Authentication يتطلب أداة الأدمن المحلية.'
+   'Remove '+user.username+' from ELORA? Access to all study data will be revoked immediately. The underlying Firebase Authentication account must be deleted using the local administrator tool.',
+   'إزالة '+user.username+' من ELORA؟ سيتم إيقاف وصوله إلى جميع بيانات الدراسة فورًا. حذف الحساب نهائيًا من Firebase Authentication يتطلب أداة الأدمن المحلية.'
   ));
   if(!confirmed)return;
   await safeAction(async()=>{
@@ -1078,7 +1099,7 @@ settingsTheme();updateLanguage();render();
  let deferred=null;
  function hide(){invitation.classList.add('hidden');try{sessionStorage.setItem('glenpa-install-dismissed','1')}catch(e){}}
  function guideOpen(){
-  $('installGuideTitle').textContent=t('Install GLENPA REAL','تثبيت تطبيق جلينبا REAL');
+  $('installGuideTitle').textContent=t('Install ELORA','تثبيت تطبيق جلينبا REAL');
   $('installGuideText').textContent=ios?t('Open in Safari → Share → Add to Home Screen → Add.','افتح الموقع عبر Safari ثم مشاركة ← إضافة إلى الشاشة الرئيسية ← إضافة.'):
    t('Open the browser menu (⋮), then choose Install App or Add to Home Screen.','افتح قائمة المتصفح (⋮) ثم اختر تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية.');
   $('installGuideClose').textContent=t('Got it','فهمت');
