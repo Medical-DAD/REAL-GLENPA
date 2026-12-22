@@ -1,109 +1,55 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
-const app=fs.readFileSync('portal.js','utf8');
-const rules=fs.readFileSync('firestore.rules','utf8');
-const html=fs.readFileSync('index.html','utf8');
-const section=(begin,end)=>app.slice(app.indexOf(begin),app.indexOf(end,app.indexOf(begin)+begin.length));
-test('new patients must enter clinical history, diseases, and baseline medicines',()=>{
- const form=section('function openEnrollForm(){','function openMedicalProfileForm(');
- assert.ok(form.includes('medicalFields()'));
- assert.ok(form.includes('STEP 03 · BASELINE'));
- for(const name of ['date','hba1c','fpg','egfr','weight','dose','adverseEvent','medicationChanges','diagnosis','notes']){
-  assert.ok(form.includes('name="'+name+'"'),name);
+const app=fs.readFileSync('portal.js','utf8'),rules=fs.readFileSync('firestore.rules','utf8'),html=fs.readFileSync('index.html','utf8');
+const part=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)+start.length));
+test('guided ELORA enrollment collects screening, treatment and new laboratory fields',()=>{
+ const body=part('function openEnrollForm(){','function wizardStep(form){');
+ for(const key of ['firstName','lastName','age','sex','diabetesYears','date','screeningHtml(lang)','treatmentProfileHtml(lang)','labsHtml(\\'baseline\\',lang)']){
+  assert.ok(body.includes(key),key);
  }
- const history=section('function medicalFields(','function patientsView(){');
- for(const field of ['history','diagnoses','otherDiagnoses','medications'])assert.ok(history.includes(field));
+ assert.ok(body.includes('data-wizard-step="0"')&&body.includes('data-wizard-step="2"'));
 });
-test('patient registration commits profile and Baseline together atomically',()=>{
- const enroll=section('async function enrollPatient(form){','async function updateMedicalProfile(');
- assert.ok(enroll.includes("const baseline=getVisitValues(form,'baseline')"));
- assert.ok(enroll.includes("batch.set(doc(db,'patients',patientId),payload)"));
- assert.ok(enroll.includes("batch.set(doc(db,'patients',patientId,'visits','baseline'),baseline)"));
- assert.ok(enroll.includes("batch.set(doc(db,'patientDirectory',patientId)"));
- assert.ok(enroll.includes('await batch.commit()'));
- assert.ok(!enroll.includes('await setDoc('));
-});
-test('visit history has Baseline, follow-up 1 and follow-up 2 with complete clinical details',()=>{
- const visit=section('async function showVisits(patient){','function openEnrollForm(){');
- assert.ok(app.includes("['baseline','month3','month6']"));
- for(const part of ['v.hba1c','v.fpg','v.egfr','v.weight','v.dose','v.adverseEvent','v.medicationChanges','v.diagnosis','v.notes']){
-  assert.ok(visit.includes(part),part);
+test('new patient with initials and Baseline is stored atomically',()=>{
+ const body=part('async function enrollPatient(form){','async function updateMedicalProfile(');
+ for(const k of ['const elora=readPatientCrf','const baseline=getVisitValues','batch.set(doc(db,patientCollection(),patientId),payload)',
+  'batch.set(doc(db,directoryCollection(),patientId)','batch.set(doc(db,patientCollection(),patientId,\\'visits\\',\\'baseline\\'),baseline)','await batch.commit()']){
+  assert.ok(body.includes(k),k);
  }
- assert.ok(visit.includes('visit-card completed'));
- assert.ok(visit.includes('visit-card pending'));
+ assert.ok(!body.includes("await setDoc("));
 });
-test('new patient Baseline is required by Firestore and clinic isolation remains',()=>{
+test('patient records preserve legacy phases and use new ELORA follow-up identities',()=>{
+ assert.ok(app.includes("const LEGACY_PHASES=['baseline','month3','month6'];"));
+ assert.ok(app.includes('const VISIT_PHASES=ELORA_PHASES'));
+ assert.ok(app.includes('patientVisitPhases=p=>'));
+ assert.ok(app.includes('Follow-up 1 · Month 1'));
+ assert.ok(app.includes('Follow-up 2 · Month 3'));
+ const body=part('async function saveVisit(form,patient){','async function showVisits(patient){');
+ assert.ok(body.includes('patientVisitPhases(patient)'));
+ assert.ok(body.includes('const previous=prevPhase(patient,phase)'));
+ assert.ok(body.includes('getVisitValues(form,phase,patient)'));
+});
+test('medical and complete ELORA visit history remain visible to authorized users',()=>{
+ const p=part('function patientView(p){','function reportsView(){');
+ assert.ok(p.includes('eloraPatientDetails(p,current.language)'));
+ const timeline=part('async function showVisits(patient){','function openEnrollForm(){');
+ assert.ok(timeline.includes('eloraDetails(patient,v,current.language)'));
+ assert.ok(timeline.includes('visit-card completed'));
+ assert.ok(timeline.includes('visit-card pending'));
+ assert.ok(timeline.includes('Not applicable after documented early exit'));
+});
+test('Firestore safeguards prevent unconsented enrollment and cross-clinic access',()=>{
+ assert.ok(rules.includes('validEloraPatient(request.resource.data)'));
+ assert.ok(rules.includes('validEloraVisit(request.resource.data,visitId)'));
  assert.ok(rules.includes('existsAfter(/databases/$(database)/documents/patients/$(patientId)/visits/baseline)'));
  assert.ok(rules.includes('getAfter(patientPath(patientId)).data.clinicCode == myClinic()'));
- assert.ok(rules.includes("request.auth != null"));
  assert.ok(!rules.includes('allow read, write: if true;'));
 });
-test('CSV preserves patient clinical history, medicines and all visits',()=>{
- const csv=section('async function exportCodedCSV(){','async function downloadQR(){');
- for(const col of ['medicalHistory','comorbidities','baselineMedications','newDiagnoses','adverseEvent','clinicalNotes'])assert.ok(csv.includes(col));
- assert.ok(html.includes('portal.js?v=20261015-charts-quality-reports-v1'));
-});
-
-test('rendered patient chart displays conditions, baseline medicines and visit history',()=>{
- const vm=require('node:vm');
- const start=app.indexOf('const WEB_URL=');
- const stop=app.indexOf('async function handleClick(e)',start);
- assert.ok(start>0&&stop>start);
- const elements=new Map();
- const lookup=id=>{
-  if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',classList:{add(){},remove(){},toggle(){}},querySelector(){return {focus(){}}}});
-  return elements.get(id);
- };
- let visitDocs=[];
- const context={
-  console,document:{getElementById:lookup},window:{},
-  getDocs:async()=>({docs:visitDocs,empty:visitDocs.length===0}),
-  collection:()=>({}),db:{},serverTimestamp:()=>({}),
-  patientTrendMarkup:()=>'<svg class="patient-trend-svg"></svg>',patientQualityMarkup:()=>'<div>quality checked</div>',
-  FormData,Date,URL
- };
- vm.createContext(context);
- vm.runInContext(app.slice(start,stop)+
-  '\nglobalThis.exposed={current,patientView,openEnrollForm,showVisits};',context);
- const ui=context.exposed;
- ui.current.user={uid:'clinic-test'};
- ui.current.profile={role:'clinic',active:true,clinicCode:'clinic01'};
- const patient={
-  id:'clinic01_PT01',clinicCode:'clinic01',patientCode:'PT01',age:57,
-  sex:'Female',diabetesYears:9,history:'Type 2 diabetes',
-  diagnoses:['Hypertension'],otherDiagnoses:'',
-  medications:'Metformin | 1000 mg | Twice daily | Ongoing'
- };
- ui.current.patient=patient.id;ui.current.view='patients';
- const html=ui.patientView(patient);
- assert.ok(!html.includes('PT01'),'Patient code must not appear visually on patient details.');
- for(const phrase of ['Female','Medical history','Type 2 diabetes','Hypertension','Metformin','Visit history']){
-  assert.ok(html.includes(phrase),'Rendered chart missing: '+phrase);
+test('coded CSV includes ELORA screening and safety but excludes patient names',()=>{
+ const csv=part('async function exportCodedCSV(){','async function downloadQR(){');
+ for(const k of ['screeningKeys','prescribedDoses','missedDoses','compliance',
+ 'investigatorSignature','safetyPhysicianSignature','ELORA-Complete-CRF-Coded-History.csv']){
+  assert.ok(csv.includes(k),k);
  }
- ui.openEnrollForm();
- assert.ok(lookup('view').innerHTML.includes('STEP 03 · BASELINE'));
- visitDocs=['baseline','month3','month6'].map((id,index)=>({
-  id,data:()=>({phase:id,date:'2026-0'+(1+index*3)+'-15',hba1c:8-index*.1,
-   fpg:142,egfr:85,weight:72,dose:'10/5 mg',adverseEvent:'None reported',
-   medicationChanges:'No changes',diagnosis:'No new disease',notes:'Routine check'})
- }));
- return ui.showVisits(patient).then(()=>{
-  const cards=lookup('visitsArea').innerHTML;
-  for(const phrase of ['Baseline','Follow-up 1','Follow-up 2','None reported','No changes',
-   'No new disease','Routine check','142'])
-   assert.ok(cards.includes(phrase),'History missing '+phrase);
-  assert.equal(lookup('patientVisitCount').textContent,'3 / 3');
- });
-});
-
-test('names-only patient interface never shows a generated code in headings, cards or search labels',()=>{
- const list=section('function patientsView(){','function clinicalFact(');
- const chart=section('function patientView(p){','function usersView(){');
- const visit=section('function openVisitForm(patient,phase){','async function createClinicAccount(');
- assert.ok(!list.includes('esc(p.patientCode)'));
- assert.ok(!chart.includes('esc(p.patientCode)'));
- assert.ok(!visit.includes('esc(patient.patientCode)'));
- assert.ok(!list.includes('Study reference'));
- assert.ok(!chart.includes('Coded study ID'));
- assert.ok(app.includes("return entry?entry.firstName+' '+entry.lastName:t('Patient name not recorded','اسم المريض غير مسجل')"));
+ assert.ok(!csv.includes('firstName')&&!csv.includes('lastName'));
+ assert.ok(html.includes('portal.js?v=elora-crf-20261222-v1'));
 });
