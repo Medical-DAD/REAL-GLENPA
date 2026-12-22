@@ -296,11 +296,12 @@ function patientView(p){
  const clinicalProfile=panel(t('Diabetes profile & medical history','ملف السكري والتاريخ المرضي'),
   '<div class="clinical-kv">'+
   '<div><small>'+t('Sex','الجنس')+'</small><strong>'+(p.sex==='Female'?t('Female','أنثى'):p.sex==='Male'?t('Male','ذكر'):showValue(p.sex))+'</strong></div>'+
-  '<div><small>'+t('Diabetes duration','مدة السكري')+'</small><strong>'+showValue(p.diabetesYears)+' '+t('years','سنة')+'</strong></div>'+
+  '<div><small>'+t('Diabetes duration','مدة السكري')+'</small><strong>'+(p.elora?.diabetesDurationUnknown?t('Unknown (UNK)','غير معروف'):showValue(p.diabetesYears)+' '+t('years','سنة'))+'</strong></div>'+
   '<div><small>'+t('Medical history','التاريخ المرضي')+'</small><strong>'+showValue(p.history)+'</strong></div>'+
   '<div><small>'+t('Comorbidities','الأمراض المصاحبة')+'</small><strong>'+(names.length?names.join('، '):t('Not recorded','غير مسجّلة'))+'</strong></div>'+
   '</div><h3>'+t('Baseline concomitant medications','الأدوية المصاحبة الأساسية')+'</h3>'+
   medicationTable(medicationLines(p))+
+  (p.elora?'<h3>'+t('ELORA CRF · Patient and treatment profile','ELORA CRF · بيانات المريض والعلاج')+'</h3>'+eloraPatientDetails(p,current.language):'')+
   (canWrite?'<div class="actions"><button class="secondary" type="button" id="editMedicalProfile">'+t('Edit medical profile','تعديل التاريخ المرضي والأدوية')+'</button></div>':''));
  return '<div class="actions"><button class="secondary" type="button" id="backPatients">'+(isAdmin()&&current.selectedClinic?t('← Back to clinic patients','← الرجوع إلى مرضى العيادة'):t('← Back to patient registry','← الرجوع إلى سجل المرضى'))+'</button></div>'+ 
  '<div class="patient-name-hero"><h2>'+esc(isAdmin()?clinicPatientLabel(p):patientName(p))+'</h2></div>'+
@@ -598,23 +599,24 @@ async function updateMedicalProfile(form,patient){
 
 async function saveVisit(form,patient){
  if(!eligiblePatientWrite(patient))throw Error('Visit writing not authorized');
- const phase=String(new FormData(form).get('phase')||'');
- if(!VISIT_PHASES.includes(phase))throw Error('Invalid phase');
- const prior=phase==='month3'?'baseline':phase==='month6'?'month3':null;
+ const phase=String(new FormData(form).get('phase')||''),phases=patientVisitPhases(patient);
+ if(!phases.includes(phase))throw Error('Invalid phase for this patient CRF version');
  const existing=await getDocs(collection(db,patientCollection(),patient.id,'visits'));
- if(existing.docs.some(v=>v.id===phase))throw Error(t('This visit has already been saved.','هذه الزيارة مسجّلة مسبقًا.'));
- const previous=prior?existing.docs.find(v=>v.id===prior):null;
- if(prior&&!previous)throw Error(t('Save the previous visit first.','يجب حفظ الزيارة السابقة أولًا.'));
- const visit=getVisitValues(form,phase);
- if(previous){
-  const prevDate=new Date(previous.data().date+'T12:00:00Z');
-  if(Number.isNaN(prevDate.valueOf()))throw Error('Invalid previous visit date');
-  prevDate.setUTCMonth(prevDate.getUTCMonth()+3);
-  if(visit.date<prevDate.toISOString().slice(0,10))throw Error(t('Follow-up is due at least 3 calendar months after the previous visit.','تُسجل المتابعة بعد 3 أشهر تقويمية على الأقل من الزيارة السابقة.'));
+ if(existing.docs.some(v=>v.id===phase))throw Error(t('This visit has already been saved.','هذه الزيارة مسجلة مسبقًا.'));
+ const previous=prevPhase(patient,phase),prior=previous?existing.docs.find(v=>v.id===previous):null;
+ if(previous&&!prior)throw Error(t('Save the previous visit first.','سجل الزيارة السابقة أولًا.'));
+ const visit=getVisitValues(form,phase,patient);
+ if(prior){
+  const priorDate=prior.data().date;
+  if(visit.date<priorDate)throw Error(t('Follow-up cannot precede the previous visit.','لا يمكن أن يسبق تاريخ المتابعة تاريخ الزيارة السابقة.'));
+  if(!patient.elora){
+   const prevDate=new Date(priorDate+'T12:00:00Z');prevDate.setUTCMonth(prevDate.getUTCMonth()+3);
+   if(visit.date<prevDate.toISOString().slice(0,10))throw Error(t('Legacy follow-up requires 3 calendar months.','المتابعة السابقة تتطلب 3 أشهر تقويمية.'));
+  }
  }
  await setDoc(doc(db,patientCollection(),patient.id,'visits',phase),visit);
  render();await showVisits(patient);
- status(t('Visit saved in the patient history.','تم حفظ الزيارة في سجل المريض.'));
+ status(t('ELORA visit saved in patient history.','تم حفظ زيارة ELORA في سجل المريض.'));
 }
 async function showVisits(patient){
  const container=$('visitsArea');
@@ -626,11 +628,12 @@ async function showVisits(patient){
   current.visitDocs=records;
   if($('patientTrends'))$('patientTrends').innerHTML=patientTrendMarkup(records,{ar:current.language==='ar'});
   if($('patientQuality'))$('patientQuality').innerHTML=patientQualityMarkup(patient,records,{ar:current.language==='ar'});
-  const n=VISIT_PHASES.filter(phase=>records.has(phase)).length;
+  const phases=patientVisitPhases(patient);
+  const n=phases.filter(phase=>records.has(phase)).length;
   if($('patientVisitCount'))$('patientVisitCount').textContent=n+' / 3';
   const canWrite=isClinic()&&patient.clinicCode===clinicKey();
-  $('visitsArea').innerHTML=VISIT_PHASES.map((phase,index)=>{
-   const v=records.get(phase),prior=index===0||records.has(VISIT_PHASES[index-1]);
+  $('visitsArea').innerHTML=phases.map((phase,index)=>{
+   const v=records.get(phase),prior=index===0||records.has(phases[index-1]);
    const step='<span class="visit-step">'+(index+1)+'</span>';
    if(!v)return '<article class="visit-card pending"><div class="visit-title-line">'+step+'<div><strong>'+visitLabel(phase)+'</strong><div class="muted">'+t('Not recorded yet','لم تُسجّل بعد')+'</div></div>'+
     '<span class="visit-status">'+t('Pending','بانتظار التسجيل')+'</span></div>'+
@@ -651,7 +654,7 @@ async function showVisits(patient){
    '<div><b>'+t('Concomitant medication changes','التغييرات في الأدوية المصاحبة')+'</b><p>'+showValue(v.medicationChanges)+'</p></div>'+
    '<div><b>'+t('New diagnoses / comorbidities','تشخيصات أو أمراض جديدة')+'</b><p>'+showValue(v.diagnosis)+'</p></div>'+
    '<div><b>'+t('Clinical visit notes','ملاحظات الزيارة')+'</b><p>'+showValue(v.notes)+'</p></div>'+
-   '</div></div></details>';
+   '</div>'+(v.elora?eloraDetails(patient,v,current.language):'')+'</div></details>';
   }).join('');
  }catch(err){
   const target=$('visitsArea');
@@ -771,6 +774,23 @@ function openMedicalProfileForm(patient){
  '<div class="actions"><button type="submit" class="cta">'+t('Save medical profile','حفظ الملف الطبي')+'</button></div></form>');
 }
 function openVisitForm(patient,phase){
+ if(patient?.elora?.version===ELORA_VERSION){
+  if(!eligiblePatientWrite(patient)||!ELORA_PHASES.includes(phase))return;
+  if(current.visitDocs?.has(phase))return status(t('This visit is already recorded.','هذه الزيارة مسجلة مسبقًا.'),'error');
+  const previous=prevPhase(patient,phase);
+  if(previous&&!current.visitDocs?.has(previous))return status(t('Complete the preceding visit first.','أكمل الزيارة السابقة أولًا.'),'error');
+  const prior=previous?current.visitDocs.get(previous):null;
+  const form='<form id="visitForm"><input type="hidden" name="phase" value="'+phase+'">'+
+   '<p class="muted">'+t('ELORA CRF · Follow-up 1 at Month 1, Follow-up 2 at Month 3. A missed visit can be documented without inventing laboratory results.','ELORA CRF · المتابعة الأولى في الشهر الأول والثانية في الشهر الثالث. يمكن توثيق الزيارة الفائتة دون اختلاق نتائج مخبرية.')+'</p>'+
+   (prior?'<div class="security-note">'+t('Previous visit','الزيارة السابقة')+': '+visitLabel(previous)+' · '+showValue(prior.date)+'</div>':'')+
+   '<div class="field-grid"><label>'+t('Assessment date','تاريخ التقييم')+'<input type="date" name="date" required></label></div>'+
+   labsHtml(phase,current.language)+followupHtml(phase,current.language)+
+   '<div class="actions"><button type="submit" class="cta">'+t('Save ELORA ','حفظ ELORA ')+visitLabel(phase)+'</button>'+
+   '<button type="button" class="secondary" data-patient="'+esc(patient.id)+'">'+t('Cancel','إلغاء')+'</button></div></form>';
+  $('view').innerHTML=panel(visitLabel(phase)+' · '+esc(patientName(patient)),form);
+  return;
+ }
+
  if(!eligiblePatientWrite(patient)||!VISIT_PHASES.includes(phase))return;
  const previous=phase==='month3'?'baseline':phase==='month6'?'month3':null;
  if(current.visitDocs?.has(phase))return status(t('This visit is already recorded.','هذه الزيارة مسجّلة مسبقًا.'),'error');
